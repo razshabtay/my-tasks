@@ -2,8 +2,10 @@
 
 import { useMemo, useState } from "react";
 import { buildColumns, todayColumn } from "@/lib/boardColumns";
+import { applyFilters, countActive, type TaskFilters } from "@/lib/filters";
 import { activeSpaces, getSetting, setSetting, useAppState, usePriorities } from "@/lib/store";
 import { DayBoard } from "./DayBoard";
+import { FilterBar, useStoredFilters } from "./FilterBar";
 import { NoteEditor } from "./NoteEditor";
 import { TaskList } from "./TaskList";
 import { cn, useUI } from "./ui";
@@ -19,8 +21,9 @@ export function Dashboard() {
   const app = useAppState();
   const order = usePriorities();
   const { today, openEditor } = useUI();
-  const spaces = activeSpaces(app);
+  const spaces = useMemo(() => activeSpaces(app), [app.spaces]); // eslint-disable-line react-hooks/exhaustive-deps
   const [view, setView] = useState<View>("board");
+  const [filters, setFilters] = useStoredFilters("filters:dashboard");
   const saved = getSetting<string[] | null>(SETTING, null);
   const savedDays = getSetting<number>(DAYS_SETTING, 7);
   const days = (DAY_OPTIONS as readonly number[]).includes(savedDays) ? savedDays : 7;
@@ -30,7 +33,15 @@ export function Dashboard() {
     [saved, spaces],
   );
 
-  const open = useMemo(() => app.tasks.filter((t) => !t.deleted && !t.done && selected.has(t.space_id)), [app.tasks, selected]);
+  const photoTaskIds = useMemo(() => new Set(app.attachments.filter((a) => !a.deleted).map((a) => a.task_id)), [app.attachments]);
+  // the space chips above are the space filter here, so the filter itself never narrows by space
+  const pool = useMemo(() => app.tasks.filter((t) => !t.deleted && selected.has(t.space_id)), [app.tasks, selected]);
+  const filtered = useMemo(
+    () => applyFilters(pool, { ...filters, spaces: [] }, { today, photoTaskIds }),
+    [pool, filters, today, photoTaskIds],
+  );
+  const open = useMemo(() => filtered.filter((t) => !t.done), [filtered]);
+  const filtering = countActive(filters) > 0;
   const dueToday = open.filter((t) => t.due_date === today).length;
 
   const columns = useMemo(() => buildColumns(open, today, days, order), [open, today, days, order]);
@@ -43,6 +54,14 @@ export function Dashboard() {
     if (next.has(id)) next.delete(id);
     else next.add(id);
     setSetting(SETTING, [...next]);
+  }
+
+  // a saved filter remembers the spaces it was made for; the dashboard keeps them in its own space chips
+  const snapshot = (): TaskFilters => ({ ...filters, spaces: selected.size === spaces.length ? [] : [...selected] });
+  function applySaved(f: TaskFilters) {
+    const ids = f.spaces.filter((id) => spaces.some((s) => s.id === id));
+    setSetting(SETTING, ids.length ? ids : spaces.map((s) => s.id));
+    setFilters({ ...f, spaces: [] });
   }
 
   // pressing the active button again goes back to the days board
@@ -85,6 +104,8 @@ export function Dashboard() {
           })}
         </div>
 
+        <FilterBar filters={filters} onChange={setFilters} tasks={pool} snapshot={snapshot} onApplySaved={applySaved} />
+
         <div className="mb-5 grid grid-cols-3 gap-2 text-center" role="group" aria-label="תצוגות">
           <ViewButton active={view === "today"} onClick={() => pick("today")} label="היום" count={dueToday} tone="text-emerald-700" />
           <ViewButton active={view === "all"} onClick={() => pick("all")} label="כל המשימות" count={open.length} tone="text-slate-900" />
@@ -99,7 +120,7 @@ export function Dashboard() {
           בחר לפחות מרחב אחד כדי לראות משימות.
         </div>
       ) : view === "all" ? (
-        <TaskList tasks={open} showSpace empty="אין משימות פתוחות." />
+        <TaskList tasks={filtered} showSpace empty={filtering ? "אין משימות שמתאימות לסינון." : "אין משימות."} />
       ) : view === "today" ? (
         <DayBoard columns={todayCols} firstSpace={firstSpace} single />
       ) : (

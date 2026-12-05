@@ -11,7 +11,7 @@ import {
   resolvePriorities,
   type PriorityOrder,
 } from "../priority";
-import { advanceRecurring, normalizeRepeat } from "../recurrence";
+import { advanceRecurring, followDueChange, normalizeRepeat } from "../recurrence";
 import type { Priority, Repeat, Space, Status, Task } from "../types";
 
 export interface TaskFilter {
@@ -127,6 +127,8 @@ export interface TaskView {
   repeat: Repeat | null;
   note?: string;
   labels?: string[];
+  /** true = the user placed it by hand in its day column (otherwise it sits where the traffic light puts it) */
+  hand_placed?: boolean;
 }
 
 export function toView(t: Task, spaceName: Map<string, string>, order: PriorityOrder = makePriorityOrder()): TaskView {
@@ -141,6 +143,7 @@ export function toView(t: Task, spaceName: Map<string, string>, order: PriorityO
     repeat: t.repeat,
     ...(t.note ? { note: t.note.slice(0, 200) } : {}),
     ...(t.labels.length ? { labels: t.labels } : {}),
+    ...(t.sort >= MANUAL_BASE ? { hand_placed: true } : {}),
   };
 }
 
@@ -200,6 +203,10 @@ export async function updateTasks(ids: string[], patch: TaskPatch, today: string
       if (patch.due_date !== undefined) {
         next.due_date = patch.due_date;
         if (patch.due_date === null && patch.repeat === undefined) next.repeat = null;
+        // a "same date every month" rule follows the new date, as it does when you drag the card in the app
+        else if (patch.due_date && patch.repeat === undefined && next.repeat && t.due_date) {
+          next.repeat = followDueChange(next.repeat, t.due_date, patch.due_date);
+        }
       }
       if (next.repeat && !next.due_date) next.due_date = today;
       if (patch.done === true && !t.done) {
@@ -252,6 +259,32 @@ export async function updateTasks(ids: string[], patch: TaskPatch, today: string
       updated++;
     }
     return { updated, advanced };
+  });
+}
+
+/**
+ * Re-orders tasks inside their day columns, through the same sync sequence as every other change.
+ * - "by_priority": forget the hand-made position, the traffic light decides again (sort = 0)
+ * - "custom": `ids` is the wanted order, first = top (sort = MANUAL_BASE + position)
+ */
+export async function arrangeTasks(ids: string[], mode: "by_priority" | "custom"): Promise<number> {
+  if (!ids.length) return 0;
+  return transaction(async (c: PoolClient) => {
+    const { rows } = await c.query<{ id: string; sort: number; updated_at: number }>(
+      "SELECT id, sort, updated_at FROM tasks WHERE id = ANY($1) AND deleted = false FOR UPDATE",
+      [ids],
+    );
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    let changed = 0;
+    for (const [i, id] of ids.entries()) {
+      const row = byId.get(id);
+      if (!row) continue;
+      const sort = mode === "custom" ? MANUAL_BASE + i : 0;
+      if (Number(row.sort) === sort) continue;
+      await c.query("UPDATE tasks SET sort=$2, updated_at=$3, seq=nextval('sync_seq') WHERE id=$1", [id, sort, Math.max(Date.now(), Number(row.updated_at) + 1)]);
+      changed++;
+    }
+    return changed;
   });
 }
 

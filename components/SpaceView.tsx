@@ -2,8 +2,10 @@
 
 import { useMemo, useState } from "react";
 import { buildColumns } from "@/lib/boardColumns";
+import { applyFilters, countActive } from "@/lib/filters";
 import { tasksOf, updateSpace, useAppState, usePriorities } from "@/lib/store";
 import { DayBoard } from "./DayBoard";
+import { FilterBar, useStoredFilters } from "./FilterBar";
 import { NoteEditor } from "./NoteEditor";
 import { TaskList } from "./TaskList";
 import { cn, useUI } from "./ui";
@@ -24,12 +26,18 @@ export function SpaceView({ spaceId }: { spaceId: string }) {
   const { today, openEditor } = useUI();
   const space = app.spaces.find((s) => s.id === spaceId && !s.deleted);
   const [tab, setTab] = useState<Tab>("7");
+  const [filters, setFilters] = useStoredFilters(`filters:space:${spaceId}`);
 
   const tasks = useMemo(() => tasksOf(spaceId, app), [app, spaceId]);
   const openCount = tasks.filter((t) => !t.done).length;
+  const photoTaskIds = useMemo(() => new Set(app.attachments.filter((a) => !a.deleted).map((a) => a.task_id)), [app.attachments]);
+  const filtered = useMemo(
+    () => applyFilters(tasks, { ...filters, spaces: [] }, { today, photoTaskIds }),
+    [tasks, filters, today, photoTaskIds],
+  );
   const columns = useMemo(
-    () => (tab === "7" || tab === "10" ? buildColumns(tasks, today, Number(tab), order) : []),
-    [tasks, tab, today, order],
+    () => (tab === "7" || tab === "10" ? buildColumns(filtered, today, Number(tab), order) : []),
+    [filtered, tab, today, order],
   );
 
   if (!space) {
@@ -80,10 +88,15 @@ export function SpaceView({ spaceId }: { spaceId: string }) {
         ))}
       </div>
 
+      {tab !== "note" && <FilterBar filters={filters} onChange={setFilters} tasks={tasks} />}
+
       {tab === "note" ? (
         <NoteEditor key={space.id} initial={space.note} onSave={(note) => updateSpace(space.id, { note })} />
       ) : tab === "all" ? (
-        <TaskList tasks={tasks} empty="אין משימות עדיין. לחץ על ״משימה חדשה״ כדי להתחיל." />
+        <TaskList
+          tasks={filtered}
+          empty={countActive(filters) > 0 ? "אין משימות שמתאימות לסינון." : "אין משימות עדיין. לחץ על ״משימה חדשה״ כדי להתחיל."}
+        />
       ) : (
         <DayBoard key={tab} columns={columns} firstSpace={space.id} showSpace={false} />
       )}

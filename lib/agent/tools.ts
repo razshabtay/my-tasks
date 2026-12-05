@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { isDateStr } from "../dates";
 import { query } from "../db";
-import type { PriorityOrder } from "../priority";
+import { MANUAL_BASE, type PriorityOrder } from "../priority";
 import { normalizeRepeat } from "../recurrence";
 import type { Space, Status } from "../types";
 import { delegateToGrok, gmailConnected, grokConfigured, isEmail, sendGmail } from "./external";
 import {
+  arrangeTasks,
   cleanPatch,
   cleanPriorityRefs,
   deleteTasks,
@@ -34,6 +35,7 @@ export type Payload =
   | { tool: "add_tasks"; tasks: NewTaskInput[] }
   | { tool: "update_tasks"; ids: string[]; patch: TaskPatch }
   | { tool: "delete_tasks"; ids: string[] }
+  | { tool: "arrange_tasks"; mode: "by_priority" | "custom"; ids: string[] }
   | { tool: "send_gmail"; to: string; subject: string; body: string }
   | { tool: "delegate_to_grok"; instruction: string };
 
@@ -208,6 +210,23 @@ export function toolDefs(order: PriorityOrder) {
     {
       type: "function",
       function: {
+        name: "arrange_tasks",
+        description:
+          "Re-order tasks inside the day columns of the dashboard / space boards. mode 'by_priority' forgets any hand-made order so every day goes back to the automatic traffic-light order (use it for 'sort by the traffic light'); the filter picks the tasks, default all open tasks. mode 'custom' puts exactly these tasks in exactly this order, first = top of the day (ordered_ids): pass ALL the tasks of that day in the order wanted (read them with read_tasks and filter.due_on first). Needs no approval. To move a task to ANOTHER day use update_tasks with due_date.",
+        parameters: {
+          type: "object",
+          properties: {
+            mode: { type: "string", enum: ["by_priority", "custom"] },
+            filter: FILTER_SCHEMA,
+            ordered_ids: { type: "array", items: { type: "string" }, description: "mode custom: task ids, first = top." },
+          },
+          required: ["mode"],
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
         name: "summarize_tasks",
         description:
           "Statistics for the selected spaces: totals, overdue, due today/this week, counts per priority and space, the most important tasks. Use it for questions about what matters most.",
@@ -319,8 +338,34 @@ async function plan(name: string, args: Record<string, unknown>, ctx: AgentCtx):
   switch (name) {
     case "read_tasks": {
       const limit = Math.min(100, Math.max(1, Math.floor(Number(args.limit)) || 50));
-      const all = await loadTasks(spaceIds, cleanFilter(args.filter, ctx.order), ctx.today, 2000, ctx.order);
+      const filter = cleanFilter(args.filter, ctx.order);
+      const found = await loadTasks(spaceIds, filter, ctx.today, 2000, ctx.order);
+      // one day = the order the user sees on the board (hand-placed ones where they put them)
+      const all = filter.due_on ? ctx.order.orderDay(found) : found;
       return { result: { total_matching: all.length, shown: Math.min(all.length, limit), tasks: all.slice(0, limit).map((t) => toView(t, spaceNames, ctx.order)) } };
+    }
+    case "arrange_tasks": {
+      const mode = args.mode === "custom" ? "custom" : args.mode === "by_priority" ? "by_priority" : null;
+      if (!mode) return { error: "mode חייב להיות by_priority או custom" };
+      if (mode === "custom") {
+        const wanted = Array.isArray(args.ordered_ids) ? [...new Set(args.ordered_ids.filter((x): x is string => typeof x === "string"))].slice(0, 200) : [];
+        if (!wanted.length) return { error: "חסרה רשימת משימות לסידור (ordered_ids)" };
+        const inScope = new Set((await loadTasks(spaceIds, { ids: wanted, status: "open" }, ctx.today, 2000, ctx.order)).map((t) => t.id));
+        const ids = wanted.filter((id) => inScope.has(id));
+        if (!ids.length) return { error: "לא נמצאו משימות פתוחות מתאימות בהיקף הנבחר" };
+        return { payload: { tool: "arrange_tasks", mode, ids }, count: ids.length, summary: `לסדר ${ids.length} משימות`, preview: [], requiresPin: false, needsConfirm: false };
+      }
+      const tasks = await loadTasks(spaceIds, { ...cleanFilter(args.filter, ctx.order), status: "open" }, ctx.today, 2000, ctx.order);
+      const handPlaced = tasks.filter((t) => t.sort >= MANUAL_BASE);
+      if (!handPlaced.length) return { result: { arranged: 0, note: "כל המשימות כבר מסודרות לפי הרמזור" } };
+      return {
+        payload: { tool: "arrange_tasks", mode, ids: handPlaced.map((t) => t.id) },
+        count: handPlaced.length,
+        summary: `לסדר ${handPlaced.length} משימות לפי הרמזור`,
+        preview: [],
+        requiresPin: false,
+        needsConfirm: false,
+      };
     }
     case "summarize_tasks": {
       const f = cleanFilter(args.filter, ctx.order);
@@ -451,6 +496,15 @@ export async function perform(payload: Payload, ctx: AgentCtx): Promise<{ messag
       const inScope = await loadTasks(ctx.spaces.map((s) => s.id), { ids: payload.ids, status: "all" }, ctx.today, 2000, ctx.order);
       const n = await deleteTasks(inScope.map((t) => t.id));
       return { message: `נמחקו ${n} משימות`, result: { deleted: n }, changed: n > 0 };
+    }
+    case "arrange_tasks": {
+      const allowed = new Set((await loadTasks(ctx.spaces.map((s) => s.id), { ids: payload.ids, status: "open" }, ctx.today, 2000, ctx.order)).map((t) => t.id));
+      const n = await arrangeTasks(payload.ids.filter((id) => allowed.has(id)), payload.mode);
+      return {
+        message: payload.mode === "custom" ? `סודרו ${n} משימות` : `${n} משימות חזרו לסדר הרמזור`,
+        result: { arranged: n },
+        changed: n > 0,
+      };
     }
     case "send_gmail": {
       await sendGmail(payload);
