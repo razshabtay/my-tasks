@@ -5,9 +5,7 @@ import { DEFAULT_SPACES } from "./spaces";
 types.setTypeParser(20, (v) => Number(v));
 
 declare global {
-  // eslint-disable-next-line no-var
   var __tasksDbPool: Pool | undefined;
-  // eslint-disable-next-line no-var
   var __tasksSchemaReady: Promise<void> | undefined;
 }
 

@@ -141,8 +141,8 @@ async function doInit() {
 /* --------------------------------------------------------------------- sync */
 
 let syncCursor = 0;
-let syncing = false;
 let again = false;
+let currentRun: Promise<boolean> | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
 
 function scheduleSync() {
@@ -164,17 +164,24 @@ function pickTable(table: Table, id: string): { rec: Space | Task | Attachment |
 }
 
 /** Send local changes, receive remote ones, upload pending photos. Safe to call any time. */
-export async function syncNow(): Promise<boolean> {
-  if (!state.ready) return false;
-  if (syncing) {
+export function syncNow(): Promise<boolean> {
+  if (!state.ready) return Promise.resolve(false);
+  if (currentRun) {
+    // a sync is already running: ask it for one more pass and let the caller wait for the whole thing
     again = true;
-    return false;
+    return currentRun;
   }
+  currentRun = runSync().finally(() => {
+    currentRun = null;
+  });
+  return currentRun;
+}
+
+async function runSync(): Promise<boolean> {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
     setSync({ status: "offline" });
     return false;
   }
-  syncing = true;
   setSync({ status: "syncing" });
   try {
     do {
@@ -240,8 +247,6 @@ export async function syncNow(): Promise<boolean> {
     console.warn("sync failed", e);
     setSync({ status: navigator.onLine ? "error" : "offline", pending: outboxKeys.size });
     return false;
-  } finally {
-    syncing = false;
   }
 }
 
@@ -256,8 +261,18 @@ async function mergePulled(data: Required<SyncPayload>) {
   const settings = { ...state.settings };
   const ch = { spaces: [] as Space[], tasks: [] as Task[], atts: [] as Attachment[], settings: [] as Setting[] };
 
-  for (const s of data.spaces) if (newer(s, spaces.get(s.id))) (spaces.set(s.id, s), ch.spaces.push(s));
-  for (const t of data.tasks) if (newer(t, tasks.get(t.id))) (tasks.set(t.id, t), ch.tasks.push(t));
+  for (const s of data.spaces) {
+    if (newer(s, spaces.get(s.id))) {
+      spaces.set(s.id, s);
+      ch.spaces.push(s);
+    }
+  }
+  for (const t of data.tasks) {
+    if (newer(t, tasks.get(t.id))) {
+      tasks.set(t.id, t);
+      ch.tasks.push(t);
+    }
+  }
   for (const a of data.attachments) {
     if (newer(a, atts.get(a.id))) {
       atts.set(a.id, a);
@@ -265,7 +280,12 @@ async function mergePulled(data: Required<SyncPayload>) {
       if (a.deleted) void idbDelete("blobs", a.id);
     }
   }
-  for (const s of data.settings) if (newer(s, settings[s.key])) (settings[s.key] = s, ch.settings.push(s));
+  for (const s of data.settings) {
+    if (newer(s, settings[s.key])) {
+      settings[s.key] = s;
+      ch.settings.push(s);
+    }
+  }
 
   if (!ch.spaces.length && !ch.tasks.length && !ch.atts.length && !ch.settings.length) return;
   await Promise.all([
@@ -374,10 +394,10 @@ export interface NewTask {
   repeat?: Repeat | null;
 }
 
-export function createTask(input: NewTask): Task {
+export function createTask(input: NewTask, id?: string): Task {
   const t = now();
   const task: Task = {
-    id: uid(),
+    id: id ?? uid(),
     space_id: input.space_id,
     title: input.title.trim(),
     priority: input.priority ?? "none",

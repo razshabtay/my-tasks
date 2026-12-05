@@ -1,0 +1,304 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { addDays, parseDate } from "@/lib/dates";
+import { PRIORITIES } from "@/lib/priority";
+import {
+  activeSpaces,
+  attachmentsOf,
+  createTask,
+  deleteAttachment,
+  deleteTask,
+  restoreTask,
+  updateTask,
+  useAppState,
+} from "@/lib/store";
+import type { Priority, Repeat, Status } from "@/lib/types";
+import { PENDING_TITLE } from "@/lib/voice";
+import { Attachments } from "./Attachments";
+import { Field, Modal } from "./Modal";
+import { RepeatPicker } from "./RepeatPicker";
+import { VoiceButton } from "./VoiceButton";
+import { cn, useUI, type EditorTarget } from "./ui";
+
+type Target = Extract<EditorTarget, { kind: "task-new" } | { kind: "task-edit" }>;
+
+export function TaskSheet({ target }: { target: Target }) {
+  const app = useAppState();
+  const { today, closeEditor, toast } = useUI();
+  const existing = target.kind === "task-edit" ? app.tasks.find((t) => t.id === target.id && !t.deleted) : undefined;
+  const spaces = activeSpaces(app);
+
+  const [draftId] = useState(() => existing?.id ?? crypto.randomUUID());
+  const [title, setTitle] = useState(existing?.title ?? "");
+  const [spaceId, setSpaceId] = useState(existing?.space_id ?? (target.kind === "task-new" ? target.spaceId : undefined) ?? spaces[0]?.id ?? "");
+  const [priority, setPriority] = useState<Priority>(existing?.priority ?? "none");
+  const [status, setStatus] = useState<Status>(existing?.status ?? "todo");
+  const [due, setDue] = useState<string | null>(existing?.due_date ?? null);
+  const [note, setNote] = useState(existing?.note ?? "");
+  const [labels, setLabels] = useState<string[]>(existing?.labels ?? []);
+  const [labelDraft, setLabelDraft] = useState("");
+  const [repeat, setRepeat] = useState<Repeat | null>(existing?.repeat ?? null);
+  const [voiceTitlePending, setVoiceTitlePending] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  // the task vanished (deleted on another device): nothing left to edit
+  useEffect(() => {
+    if (target.kind === "task-edit" && !existing) closeEditor();
+  }, [target.kind, existing, closeEditor]);
+
+  function cancel() {
+    if (target.kind === "task-new") attachmentsOf(draftId).forEach((a) => deleteAttachment(a.id));
+    closeEditor();
+  }
+
+  function changeDue(next: string | null) {
+    // keep a monthly "same date" rule following the due date unless it was customised
+    if (repeat?.unit === "month" && (repeat.monthMode ?? "date") === "date" && due && next) {
+      if ((repeat.dayOfMonth ?? parseDate(due).d) === parseDate(due).d) {
+        setRepeat({ ...repeat, dayOfMonth: parseDate(next).d });
+      }
+    }
+    if (next === null) setRepeat(null); // a repeating task needs a date
+    setDue(next);
+  }
+
+  function changeRepeat(r: Repeat | null) {
+    setRepeat(r);
+    if (r && !due) setDue(today);
+  }
+
+  function save() {
+    const finalTitle = title.trim() || (voiceTitlePending ? PENDING_TITLE : "");
+    if (!finalTitle) {
+      toast("צריך לתת למשימה כותרת");
+      return;
+    }
+    if (!spaceId) {
+      toast("צריך לבחור מרחב");
+      return;
+    }
+    const values = {
+      space_id: spaceId,
+      title: finalTitle,
+      priority,
+      status,
+      due_date: due,
+      note,
+      labels,
+      repeat: due ? repeat : null,
+    };
+    if (existing) updateTask(existing.id, values);
+    else createTask(values, draftId);
+    closeEditor();
+  }
+
+  function addLabel() {
+    const l = labelDraft.trim().replace(/^#/, "").slice(0, 30);
+    if (l && !labels.includes(l)) setLabels([...labels, l]);
+    setLabelDraft("");
+  }
+
+  const quick = [
+    { label: "היום", value: today },
+    { label: "מחר", value: addDays(today, 1) },
+    { label: "בעוד שבוע", value: addDays(today, 7) },
+  ];
+
+  return (
+    <Modal title={existing ? "עריכת משימה" : "משימה חדשה"} onClose={cancel}>
+      <div className="mb-4 flex items-start gap-2">
+        <textarea
+          autoFocus={!existing}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              save();
+            }
+          }}
+          rows={2}
+          dir="auto"
+          placeholder="מה צריך לעשות?"
+          className="min-h-[3.5rem] flex-1 resize-none rounded-xl border border-slate-300 px-3 py-2 text-[17px] outline-none focus:border-slate-500"
+        />
+        <VoiceButton
+          label="הכתבת כותרת"
+          queueTarget={{ taskId: draftId, field: "title" }}
+          onQueued={() => setVoiceTitlePending(true)}
+          onText={(t) => setTitle((cur) => (cur.trim() ? `${cur.trim()} ${t}` : t))}
+        />
+      </div>
+
+      <Field label="מרחב">
+        <div className="flex flex-wrap gap-1.5">
+          {spaces.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => setSpaceId(s.id)}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm",
+                spaceId === s.id ? "border-transparent text-white" : "border-slate-300 bg-white text-slate-600",
+              )}
+              style={spaceId === s.id ? { background: s.color } : undefined}
+            >
+              <span className="h-2 w-2 rounded-full" style={{ background: spaceId === s.id ? "white" : s.color }} />
+              {s.name}
+            </button>
+          ))}
+        </div>
+      </Field>
+
+      <Field label="עדיפות">
+        <div className="grid grid-cols-4 gap-1.5">
+          {PRIORITIES.map((p) => (
+            <button
+              key={p.key}
+              type="button"
+              onClick={() => setPriority(p.key)}
+              aria-pressed={priority === p.key}
+              title={p.long}
+              className={cn(
+                "flex flex-col items-center gap-1 rounded-xl border px-1 py-2 text-xs",
+                priority === p.key ? "border-slate-900 bg-slate-50 font-semibold text-slate-900" : "border-slate-200 text-slate-500",
+              )}
+            >
+              <span className="h-5 w-5 rounded-full" style={{ background: p.color }} />
+              <span className="leading-tight">{p.key === "purple" ? "זבנג וגמרנו" : p.key === "pink" ? "כשבארץ יתעוררו" : p.key === "none" ? "בלי" : p.label}</span>
+            </button>
+          ))}
+        </div>
+      </Field>
+
+      <Field label="סטטוס">
+        <div className="flex gap-1 rounded-xl bg-slate-100 p-1">
+          {(["todo", "doing"] as Status[]).map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => setStatus(s)}
+              className={cn("flex-1 rounded-lg py-1.5 text-sm", status === s ? "bg-white font-semibold shadow-sm" : "text-slate-500")}
+            >
+              {s === "todo" ? "טרם התחיל" : "בביצוע"}
+            </button>
+          ))}
+        </div>
+      </Field>
+
+      <Field label="תאריך יעד">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <input
+            type="date"
+            value={due ?? ""}
+            onChange={(e) => changeDue(e.target.value || null)}
+            className="rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
+          />
+          {quick.map((q) => (
+            <button
+              key={q.label}
+              type="button"
+              onClick={() => changeDue(q.value)}
+              className={cn("rounded-full border px-3 py-1 text-sm", due === q.value ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 text-slate-600")}
+            >
+              {q.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => changeDue(null)}
+            className={cn("rounded-full border px-3 py-1 text-sm", due === null ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 text-slate-600")}
+          >
+            ללא תאריך
+          </button>
+        </div>
+      </Field>
+
+      <Field label="חזרה">
+        <RepeatPicker value={due ? repeat : null} onChange={changeRepeat} due={due} today={today} />
+      </Field>
+
+      <Field label="הערות">
+        <div className="flex items-start gap-2">
+          <textarea
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            rows={3}
+            dir="auto"
+            placeholder="פרטים נוספים…"
+            className="flex-1 resize-y rounded-xl border border-slate-300 px-3 py-2 text-[15px] outline-none focus:border-slate-500"
+          />
+          <VoiceButton
+            label="הכתבת הערה"
+            queueTarget={{ taskId: draftId, field: "note" }}
+            onText={(t) => setNote((cur) => (cur.trim() ? `${cur.trim()}\n${t}` : t))}
+          />
+        </div>
+      </Field>
+
+      <Field label="תמונות">
+        <Attachments taskId={draftId} />
+      </Field>
+
+      <Field label="תגיות">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {labels.map((l) => (
+            <button
+              key={l}
+              type="button"
+              onClick={() => setLabels(labels.filter((x) => x !== l))}
+              className="rounded-full bg-slate-100 px-2.5 py-1 text-sm text-slate-600"
+              title="הסר"
+            >
+              #{l} ✕
+            </button>
+          ))}
+          <input
+            value={labelDraft}
+            onChange={(e) => setLabelDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                addLabel();
+              }
+            }}
+            onBlur={addLabel}
+            placeholder="הוסף תגית"
+            className="w-28 rounded-lg border border-slate-300 px-2 py-1 text-sm"
+          />
+        </div>
+      </Field>
+
+      <div className="sticky bottom-0 -mx-5 -mb-5 flex items-center gap-2 border-t border-slate-100 bg-white px-5 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+        <button type="button" onClick={save} className="flex-1 rounded-xl bg-slate-900 py-3 font-semibold text-white active:scale-[0.98]">
+          {existing ? "שמור" : "הוסף משימה"}
+        </button>
+        {existing &&
+          (confirmDelete ? (
+            <div className="flex items-center gap-1.5 text-sm">
+              <span className="text-slate-500">למחוק?</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const gone = deleteTask(existing.id);
+                  closeEditor();
+                  if (gone) toast("המשימה נמחקה", { label: "ביטול", run: () => restoreTask(gone) });
+                }}
+                className="rounded-lg bg-red-600 px-3 py-2 text-white"
+              >
+                כן
+              </button>
+              <button type="button" onClick={() => setConfirmDelete(false)} className="rounded-lg border border-slate-300 px-3 py-2">
+                לא
+              </button>
+            </div>
+          ) : (
+            <button type="button" onClick={() => setConfirmDelete(true)} className="rounded-xl border border-red-200 px-4 py-3 text-red-600">
+              מחק
+            </button>
+          ))}
+      </div>
+    </Modal>
+  );
+}

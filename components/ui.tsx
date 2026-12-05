@@ -1,0 +1,36 @@
+"use client";
+
+import { createContext, useContext } from "react";
+
+export interface ToastItem {
+  id: number;
+  text: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}
+
+export type EditorTarget =
+  | { kind: "task-new"; spaceId?: string }
+  | { kind: "task-edit"; id: string }
+  | { kind: "space-new" }
+  | { kind: "space-edit"; id: string };
+
+export interface UIApi {
+  today: string;
+  toast: (text: string, action?: { label: string; run: () => void }) => void;
+  openEditor: (target: EditorTarget) => void;
+  closeEditor: () => void;
+  openAgent: () => void;
+}
+
+export const UIContext = createContext<UIApi | null>(null);
+
+export function useUI(): UIApi {
+  const ctx = useContext(UIContext);
+  if (!ctx) throw new Error("useUI outside provider");
+  return ctx;
+}
+
+export function cn(...parts: Array<string | false | null | undefined>): string {
+  return parts.filter(Boolean).join(" ");
+}

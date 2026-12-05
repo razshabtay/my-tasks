@@ -1,0 +1,476 @@
+import { randomUUID } from "node:crypto";
+import { isDateStr } from "../dates";
+import { query } from "../db";
+import { PRIORITIES, isPriority, priorityDef } from "../priority";
+import { normalizeRepeat } from "../recurrence";
+import type { Priority, Space, Status } from "../types";
+import { delegateToGrok, gmailConnected, grokConfigured, isEmail, sendGmail } from "./external";
+import {
+  cleanPatch,
+  deleteTasks,
+  insertTasks,
+  loadTasks,
+  summarize,
+  toView,
+  updateTasks,
+  type NewTaskInput,
+  type TaskFilter,
+  type TaskPatch,
+} from "./server-tasks";
+
+/** More than this many tasks (or any delete / external action) needs the user's explicit OK. */
+export const CONFIRM_OVER = 3;
+
+export interface AgentCtx {
+  today: string;
+  /** spaces the user selected — the hard limit of what the agent may touch */
+  spaces: Space[];
+}
+
+export type Payload =
+  | { tool: "add_tasks"; tasks: NewTaskInput[] }
+  | { tool: "update_tasks"; ids: string[]; patch: TaskPatch }
+  | { tool: "delete_tasks"; ids: string[] }
+  | { tool: "send_gmail"; to: string; subject: string; body: string }
+  | { tool: "delegate_to_grok"; instruction: string };
+
+export interface PendingInfo {
+  id: string;
+  tool: Payload["tool"];
+  summary: string;
+  count: number;
+  preview: string[];
+  requiresPin: boolean;
+}
+
+interface Plan {
+  payload: Payload;
+  count: number;
+  summary: string;
+  preview: string[];
+  requiresPin: boolean;
+  needsConfirm: boolean;
+}
+
+export type Outcome =
+  | { kind: "result"; result: unknown; changed: boolean }
+  | { kind: "pending"; pending: PendingInfo };
+
+/* ---------------------------------------------------------- tool schemas */
+
+const FILTER = {
+  type: "object",
+  description:
+    "Which tasks. All fields optional and combined with AND. The server already limits everything to the spaces the user selected.",
+  properties: {
+    ids: { type: "array", items: { type: "string" }, description: "Exact task ids (from read_tasks)." },
+    space_ids: { type: "array", items: { type: "string" }, description: "Narrow to some of the selected spaces (space ids)." },
+    status: { type: "string", enum: ["open", "done", "all"], description: "Default open." },
+    priority: { type: "array", items: { type: "string", enum: PRIORITIES.map((p) => p.key) } },
+    due_before: { type: "string", description: "YYYY-MM-DD, tasks due strictly before this date." },
+    due_after: { type: "string", description: "YYYY-MM-DD, tasks due strictly after this date." },
+    due_on: { type: "string", description: "YYYY-MM-DD, tasks due exactly on this date." },
+    overdue: { type: "boolean", description: "Open tasks whose due date is before today." },
+    has_due: { type: "boolean", description: "true = has a due date, false = no due date." },
+    repeating: { type: "boolean" },
+    text: { type: "string", description: "Substring to find in title or note." },
+    label: { type: "string" },
+  },
+  additionalProperties: false,
+};
+
+const REPEAT = {
+  type: "object",
+  description: "Recurrence rule. Needs a due date (it is anchored on it).",
+  properties: {
+    unit: { type: "string", enum: ["day", "week", "month", "year"] },
+    interval: { type: "integer", description: "Every N units, default 1." },
+    weekdays: { type: "array", items: { type: "integer" }, description: "unit=week: 0=Sunday..6=Saturday." },
+    monthMode: { type: "string", enum: ["date", "nth", "last"] },
+    dayOfMonth: { type: "integer", description: "monthMode=date: 1-31." },
+    nth: { type: "integer", description: "monthMode=nth: 1-4 or -1 for last." },
+    nthWeekday: { type: "integer", description: "monthMode=nth: 0=Sunday..6=Saturday." },
+    end: {
+      type: "object",
+      properties: {
+        type: { type: "string", enum: ["never", "date", "count"] },
+        date: { type: "string" },
+        count: { type: "integer" },
+      },
+    },
+  },
+  required: ["unit"],
+};
+
+const PRIORITY_DESC =
+  "red = first priority, yellow = second, green = third, blue = fourth, purple = 'זבנג וגמרנו' (quick win), pink = 'כשבארץ יתעוררו' (waiting on others / someday), none = no priority.";
+
+export function toolDefs() {
+  const defs: unknown[] = [
+    {
+      type: "function",
+      function: {
+        name: "read_tasks",
+        description: "List tasks (with their ids) matching a filter, most important first. Use it to look before you change anything.",
+        parameters: {
+          type: "object",
+          properties: { filter: FILTER, limit: { type: "integer", description: "Max tasks to return, default 50, max 100." } },
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "add_tasks",
+        description: "Create one or more tasks. Adding more than 3 needs the user's approval, which the system handles.",
+        parameters: {
+          type: "object",
+          properties: {
+            tasks: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  title: { type: "string" },
+                  space: { type: "string", description: "Space name or id. Optional when only one space is selected." },
+                  priority: { type: "string", enum: PRIORITIES.map((p) => p.key), description: PRIORITY_DESC },
+                  due_date: { type: "string", description: "YYYY-MM-DD" },
+                  status: { type: "string", enum: ["todo", "doing"] },
+                  note: { type: "string" },
+                  labels: { type: "array", items: { type: "string" } },
+                  repeat: REPEAT,
+                },
+                required: ["title"],
+              },
+            },
+          },
+          required: ["tasks"],
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "update_tasks",
+        description:
+          "Change every task matching the filter. Use for marking done, changing priority/status, postponing (set due_date), moving between spaces, renaming. Marking a recurring task done moves it to its next occurrence. More than 3 tasks needs the user's approval, which the system handles.",
+        parameters: {
+          type: "object",
+          properties: {
+            filter: FILTER,
+            patch: {
+              type: "object",
+              properties: {
+                done: { type: "boolean" },
+                status: { type: "string", enum: ["todo", "doing"] },
+                priority: { type: "string", enum: PRIORITIES.map((p) => p.key) },
+                due_date: { type: ["string", "null"], description: "YYYY-MM-DD, or null to clear." },
+                title: { type: "string" },
+                note: { type: "string" },
+                space: { type: "string", description: "Move to this space (name or id)." },
+                repeat: { anyOf: [REPEAT, { type: "null" }] },
+                labels: { type: "array", items: { type: "string" } },
+              },
+            },
+          },
+          required: ["filter", "patch"],
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "delete_tasks",
+        description: "Permanently delete every task matching the filter. Always needs the user's approval, which the system handles.",
+        parameters: { type: "object", properties: { filter: FILTER }, required: ["filter"] },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "summarize_tasks",
+        description:
+          "Statistics for the selected spaces: totals, overdue, due today/this week, counts per priority and space, the most important tasks. Use it for questions about what matters most.",
+        parameters: { type: "object", properties: { filter: FILTER } },
+      },
+    },
+  ];
+  if (grokConfigured()) {
+    defs.push({
+      type: "function",
+      function: {
+        name: "delegate_to_grok",
+        description:
+          "Hand a real-world job to the user's Grok Bot (an agent with its own computer and logged-in apps), e.g. send a WhatsApp message. Write a complete, self-contained instruction in Hebrew: who, what to say, any details. Fire-and-forget: the result appears in Grok Bot's own chat. Always needs the user's approval and PIN, which the system handles.",
+        parameters: {
+          type: "object",
+          properties: { instruction: { type: "string", description: "Full instruction for Grok Bot." } },
+          required: ["instruction"],
+        },
+      },
+    });
+  }
+  defs.push({
+    type: "function",
+    function: {
+      name: "send_gmail",
+      description:
+        "Send an email from the user's Gmail. Write the subject and body fully, in the language the user wants. Always needs the user's approval and PIN, which the system handles.",
+      parameters: {
+        type: "object",
+        properties: { to: { type: "string" }, subject: { type: "string" }, body: { type: "string" } },
+        required: ["to", "subject", "body"],
+      },
+    },
+  });
+  return defs;
+}
+
+/* ------------------------------------------------------------- planning */
+
+function cleanFilter(raw: unknown): TaskFilter {
+  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const f: TaskFilter = {};
+  if (Array.isArray(o.ids)) f.ids = o.ids.filter((x): x is string => typeof x === "string").slice(0, 500);
+  if (Array.isArray(o.space_ids)) f.space_ids = o.space_ids.filter((x): x is string => typeof x === "string");
+  if (o.status === "open" || o.status === "done" || o.status === "all") f.status = o.status;
+  if (Array.isArray(o.priority)) f.priority = o.priority.filter(isPriority);
+  for (const k of ["due_before", "due_after", "due_on"] as const) if (isDateStr(o[k])) f[k] = o[k] as string;
+  if (typeof o.overdue === "boolean") f.overdue = o.overdue;
+  if (typeof o.has_due === "boolean") f.has_due = o.has_due;
+  if (typeof o.repeating === "boolean") f.repeating = o.repeating;
+  if (typeof o.text === "string" && o.text.trim()) f.text = o.text.trim().slice(0, 200);
+  if (typeof o.label === "string" && o.label.trim()) f.label = o.label.trim().slice(0, 40);
+  return f;
+}
+
+function resolveSpace(ref: unknown, ctx: AgentCtx): Space | string {
+  const names = ctx.spaces.map((s) => s.name).join(", ");
+  if (typeof ref !== "string" || !ref.trim()) {
+    if (ctx.spaces.length === 1) return ctx.spaces[0];
+    return `לא צוין מרחב. המרחבים הזמינים: ${names}`;
+  }
+  const r = ref.trim();
+  const byId = ctx.spaces.find((s) => s.id === r);
+  if (byId) return byId;
+  const exact = ctx.spaces.find((s) => s.name === r);
+  if (exact) return exact;
+  const fuzzy = ctx.spaces.filter((s) => s.name.includes(r) || r.includes(s.name));
+  if (fuzzy.length === 1) return fuzzy[0];
+  return `המרחב "${r}" לא נמצא בהיקף הנבחר. המרחבים הזמינים: ${names}`;
+}
+
+function describePatch(patch: TaskPatch, ctx: AgentCtx): string {
+  const parts: string[] = [];
+  if (patch.done === true) parts.push("סימון כבוצע");
+  if (patch.done === false) parts.push("החזרה לפתוחות");
+  if (patch.status) parts.push(patch.status === "doing" ? "סטטוס בביצוע" : "סטטוס טרם התחיל");
+  if (patch.priority) parts.push(`עדיפות ${priorityDef(patch.priority).label}`);
+  if (patch.due_date === null) parts.push("הסרת תאריך יעד");
+  else if (patch.due_date) parts.push(`תאריך יעד ${patch.due_date}`);
+  if (patch.space_id) parts.push(`העברה ל${ctx.spaces.find((s) => s.id === patch.space_id)?.name ?? "מרחב אחר"}`);
+  if (patch.title) parts.push("שינוי כותרת");
+  if (patch.note !== undefined) parts.push("שינוי הערה");
+  if (patch.repeat !== undefined) parts.push(patch.repeat ? "הגדרת חזרה" : "ביטול חזרה");
+  if (patch.labels) parts.push("שינוי תגיות");
+  return parts.join(", ");
+}
+
+const preview = (titles: string[]) => titles.slice(0, 6).map((t) => (t.length > 60 ? `${t.slice(0, 57)}…` : t));
+
+async function plan(name: string, args: Record<string, unknown>, ctx: AgentCtx): Promise<Plan | { error: string } | { result: unknown }> {
+  const spaceIds = ctx.spaces.map((s) => s.id);
+  const spaceNames = new Map(ctx.spaces.map((s) => [s.id, s.name]));
+
+  switch (name) {
+    case "read_tasks": {
+      const limit = Math.min(100, Math.max(1, Math.floor(Number(args.limit)) || 50));
+      const all = await loadTasks(spaceIds, cleanFilter(args.filter), ctx.today, 2000);
+      return { result: { total_matching: all.length, shown: Math.min(all.length, limit), tasks: all.slice(0, limit).map((t) => toView(t, spaceNames)) } };
+    }
+    case "summarize_tasks": {
+      const f = cleanFilter(args.filter);
+      const all = await loadTasks(spaceIds, { ...f, status: "open" }, ctx.today, 2000);
+      return { result: { scope: ctx.spaces.map((s) => s.name), today: ctx.today, ...summarize(all, ctx.spaces, ctx.today) } };
+    }
+    case "add_tasks": {
+      const raw = Array.isArray(args.tasks) ? args.tasks.slice(0, 50) : [];
+      if (!raw.length) return { error: "לא התקבלו משימות להוספה" };
+      const tasks: NewTaskInput[] = [];
+      for (const item of raw as Record<string, unknown>[]) {
+        const title = typeof item.title === "string" ? item.title.trim().slice(0, 500) : "";
+        if (!title) return { error: "לכל משימה צריכה להיות כותרת" };
+        const space = resolveSpace(item.space, ctx);
+        if (typeof space === "string") return { error: space };
+        const repeat = item.repeat ? normalizeRepeat(item.repeat) : null;
+        tasks.push({
+          space_id: space.id,
+          title,
+          priority: (isPriority(item.priority) ? item.priority : "none") as Priority,
+          status: (item.status === "doing" ? "doing" : "todo") as Status,
+          due_date: isDateStr(item.due_date) ? item.due_date : null,
+          note: typeof item.note === "string" ? item.note.slice(0, 20_000) : "",
+          labels: Array.isArray(item.labels) ? item.labels.filter((l): l is string => typeof l === "string").slice(0, 10) : [],
+          repeat,
+        });
+      }
+      return {
+        payload: { tool: "add_tasks", tasks },
+        count: tasks.length,
+        summary: `להוסיף ${tasks.length} משימות`,
+        preview: preview(tasks.map((t) => t.title)),
+        requiresPin: false,
+        needsConfirm: tasks.length > CONFIRM_OVER,
+      };
+    }
+    case "update_tasks": {
+      const patch = cleanPatch(args.patch);
+      const rawPatch = (args.patch && typeof args.patch === "object" ? args.patch : {}) as Record<string, unknown>;
+      if (typeof rawPatch.space === "string") {
+        const s = resolveSpace(rawPatch.space, ctx);
+        if (typeof s === "string") return { error: s };
+        patch.space_id = s.id;
+      } else if (patch.space_id && !spaceIds.includes(patch.space_id)) {
+        return { error: "המרחב המבוקש מחוץ להיקף שנבחר" };
+      }
+      if (!Object.keys(patch).length) return { error: "לא צוין מה לשנות" };
+      const filter = cleanFilter(args.filter);
+      if (!filter.status && patch.done === false) filter.status = "done";
+      const tasks = await loadTasks(spaceIds, filter, ctx.today, 2000);
+      if (!tasks.length) return { result: { updated: 0, note: "לא נמצאו משימות מתאימות" } };
+      return {
+        payload: { tool: "update_tasks", ids: tasks.map((t) => t.id), patch },
+        count: tasks.length,
+        summary: `לעדכן ${tasks.length} משימות: ${describePatch(patch, ctx)}`,
+        preview: preview(tasks.map((t) => t.title)),
+        requiresPin: false,
+        needsConfirm: tasks.length > CONFIRM_OVER,
+      };
+    }
+    case "delete_tasks": {
+      const filter = cleanFilter(args.filter);
+      if (!Object.keys(filter).length) return { error: "מחיקה דורשת סינון מפורש של המשימות" };
+      if (!filter.status) filter.status = "all";
+      const tasks = await loadTasks(spaceIds, filter, ctx.today, 2000);
+      if (!tasks.length) return { result: { deleted: 0, note: "לא נמצאו משימות מתאימות" } };
+      return {
+        payload: { tool: "delete_tasks", ids: tasks.map((t) => t.id) },
+        count: tasks.length,
+        summary: `למחוק ${tasks.length} משימות לצמיתות`,
+        preview: preview(tasks.map((t) => t.title)),
+        requiresPin: false,
+        needsConfirm: true,
+      };
+    }
+    case "send_gmail": {
+      const to = typeof args.to === "string" ? args.to.trim() : "";
+      const subject = typeof args.subject === "string" ? args.subject.trim().slice(0, 300) : "";
+      const body = typeof args.body === "string" ? args.body.slice(0, 20_000) : "";
+      if (!isEmail(to)) return { error: "כתובת המייל לא תקינה" };
+      if (!subject || !body) return { error: "חסרים נושא או תוכן" };
+      if (!(await gmailConnected())) return { error: "Gmail עוד לא מחובר. צריך לחבר אותו קודם (בהגדרות החיבורים בצ'אט)." };
+      return {
+        payload: { tool: "send_gmail", to, subject, body },
+        count: 1,
+        summary: `לשלוח מייל אל ${to}`,
+        preview: [`נושא: ${subject}`, body.length > 160 ? `${body.slice(0, 157)}…` : body],
+        requiresPin: true,
+        needsConfirm: true,
+      };
+    }
+    case "delegate_to_grok": {
+      const instruction = typeof args.instruction === "string" ? args.instruction.trim().slice(0, 4000) : "";
+      if (!instruction) return { error: "חסרה הוראה" };
+      if (!grokConfigured()) return { error: "החיבור ל-Grok Bot עוד לא הוגדר." };
+      return {
+        payload: { tool: "delegate_to_grok", instruction },
+        count: 1,
+        summary: "להפעיל את Grok Bot",
+        preview: [instruction.length > 200 ? `${instruction.slice(0, 197)}…` : instruction],
+        requiresPin: true,
+        needsConfirm: true,
+      };
+    }
+    default:
+      return { error: `כלי לא מוכר: ${name}` };
+  }
+}
+
+/* ------------------------------------------------------------ performing */
+
+export async function perform(payload: Payload, ctx: AgentCtx): Promise<{ message: string; result: unknown; changed: boolean }> {
+  switch (payload.tool) {
+    case "add_tasks": {
+      const allowed = new Set(ctx.spaces.map((s) => s.id));
+      const items = payload.tasks.filter((t) => allowed.has(t.space_id));
+      const n = await insertTasks(items, ctx.today);
+      return { message: `נוספו ${n} משימות`, result: { added: n, titles: items.map((t) => t.title) }, changed: n > 0 };
+    }
+    case "update_tasks": {
+      // re-check scope: the stored ids must still be inside the selected spaces
+      const inScope = await loadTasks(ctx.spaces.map((s) => s.id), { ids: payload.ids, status: "all" }, ctx.today, 2000);
+      const r = await updateTasks(inScope.map((t) => t.id), payload.patch, ctx.today);
+      const extra = r.advanced ? ` (${r.advanced} חוזרות עברו למועד הבא)` : "";
+      return { message: `עודכנו ${r.updated} משימות${extra}`, result: r, changed: r.updated > 0 };
+    }
+    case "delete_tasks": {
+      const inScope = await loadTasks(ctx.spaces.map((s) => s.id), { ids: payload.ids, status: "all" }, ctx.today, 2000);
+      const n = await deleteTasks(inScope.map((t) => t.id));
+      return { message: `נמחקו ${n} משימות`, result: { deleted: n }, changed: n > 0 };
+    }
+    case "send_gmail": {
+      await sendGmail(payload);
+      return { message: `המייל נשלח אל ${payload.to}`, result: { sent: true, to: payload.to }, changed: false };
+    }
+    case "delegate_to_grok": {
+      const r = await delegateToGrok(payload.instruction);
+      if (!r.ok) throw new Error("Grok Bot לא קיבל את ההוראה. בדוק את החיבור.");
+      return {
+        message: "ההוראה נשלחה ל-Grok Bot. התוצאה תופיע בצ'אט שלו.",
+        result: { sent: true, note: "Grok Bot received the instruction; its result appears in its own chat" },
+        changed: false,
+      };
+    }
+  }
+}
+
+/* ---------------------------------------------------------------- entry */
+
+/** Runs one model tool call. Risky calls are parked in agent_pending and wait for the user's OK. */
+export async function runTool(name: string, rawArgs: string, ctx: AgentCtx): Promise<Outcome> {
+  let args: Record<string, unknown> = {};
+  try {
+    args = rawArgs ? (JSON.parse(rawArgs) as Record<string, unknown>) : {};
+  } catch {
+    return { kind: "result", result: { error: "הארגומנטים לא JSON תקין" }, changed: false };
+  }
+  let planned;
+  try {
+    planned = await plan(name, args, ctx);
+  } catch (e) {
+    console.error("tool plan failed", name, e);
+    return { kind: "result", result: { error: "שגיאה פנימית בכלי" }, changed: false };
+  }
+  if ("error" in planned) return { kind: "result", result: { error: planned.error }, changed: false };
+  if ("result" in planned) return { kind: "result", result: planned.result, changed: false };
+
+  if (planned.needsConfirm) {
+    const id = randomUUID();
+    await query("INSERT INTO agent_pending (id, created_at, payload) VALUES ($1, $2, $3::jsonb)", [
+      id,
+      Date.now(),
+      JSON.stringify({ payload: planned.payload, today: ctx.today, spaceIds: ctx.spaces.map((s) => s.id), summary: planned.summary, count: planned.count, preview: planned.preview, requiresPin: planned.requiresPin }),
+    ]);
+    return {
+      kind: "pending",
+      pending: { id, tool: planned.payload.tool, summary: planned.summary, count: planned.count, preview: planned.preview, requiresPin: planned.requiresPin },
+    };
+  }
+  try {
+    const out = await perform(planned.payload, ctx);
+    return { kind: "result", result: { ok: true, message: out.message, ...((out.result as object) ?? {}) }, changed: out.changed };
+  } catch (e) {
+    console.error("tool perform failed", name, e);
+    return { kind: "result", result: { error: e instanceof Error ? e.message : "הפעולה נכשלה" }, changed: false };
+  }
+}

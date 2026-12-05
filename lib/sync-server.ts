@@ -108,7 +108,12 @@ export async function pullChanges(since: number): Promise<PullResult> {
   for (const rows of [spaces, tasks, attachments, settings]) {
     for (const r of rows) if (r.seq > cursor) cursor = r.seq;
   }
-  const strip = <T extends { seq: number }>(rows: T[]) => rows.map(({ seq: _seq, ...rest }) => rest);
+  const strip = <T extends { seq: number }>(rows: T[]) =>
+    rows.map((r) => {
+      const { seq, ...rest } = r;
+      void seq;
+      return rest;
+    });
   return {
     cursor,
     spaces: strip(spaces) as Space[],

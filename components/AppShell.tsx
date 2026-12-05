@@ -1,0 +1,149 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { parseHash, useHash, useToday } from "@/lib/hooks";
+import { initStore, syncNow, useAppState } from "@/lib/store";
+import { processVoiceQueue } from "@/lib/voice";
+import { AgentChat } from "./AgentChat";
+import { Dashboard } from "./Dashboard";
+import { Chips, Sidebar } from "./Nav";
+import { SpaceSheet } from "./SpaceSheet";
+import { SpaceView } from "./SpaceView";
+import { SyncBadge } from "./SyncBadge";
+import { TaskSheet } from "./TaskSheet";
+import { UIContext, type EditorTarget, type ToastItem, type UIApi } from "./ui";
+
+export function AppShell() {
+  const app = useAppState();
+  const route = parseHash(useHash());
+  const today = useToday();
+  const [editor, setEditor] = useState<EditorTarget | null>(null);
+  const [agentOpen, setAgentOpen] = useState(false);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const nextToast = useRef(1);
+
+  useEffect(() => {
+    void initStore().then(() => void processVoiceQueue());
+    const onOnline = () => void processVoiceQueue();
+    window.addEventListener("online", onOnline);
+    if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
+      navigator.serviceWorker.register("/sw.js").catch((e) => console.warn("sw registration failed", e));
+    }
+    return () => window.removeEventListener("online", onOnline);
+  }, []);
+
+  const toast = useCallback<UIApi["toast"]>((text, action) => {
+    const id = nextToast.current++;
+    setToasts((t) => [...t.slice(-2), { id, text, actionLabel: action?.label, onAction: action?.run }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), action ? 6000 : 3500);
+  }, []);
+
+  const api = useMemo<UIApi>(
+    () => ({
+      today,
+      toast,
+      openEditor: setEditor,
+      closeEditor: () => setEditor(null),
+      openAgent: () => setAgentOpen(true),
+    }),
+    [today, toast],
+  );
+
+  const title =
+    route.name === "space" ? (app.spaces.find((s) => s.id === route.id && !s.deleted)?.name ?? "מרחב") : "דשבורד";
+
+  if (!app.ready) {
+    return <div className="flex min-h-dvh items-center justify-center text-slate-400">טוען…</div>;
+  }
+
+  const spacesCount = app.spaces.filter((s) => !s.deleted).length;
+  if (!app.sync.firstSyncDone && spacesCount === 0) {
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 p-8 text-center">
+        <div className="text-5xl">✓</div>
+        <h1 className="text-xl font-bold">המשימות שלי</h1>
+        <p className="max-w-sm text-slate-600">
+          בפעם הראשונה במכשיר הזה צריך חיבור לאינטרנט כדי להוריד את המשימות. אחר כך הכול עובד גם בלי רשת.
+        </p>
+        <SyncBadge />
+        <button type="button" onClick={() => void syncNow()} className="rounded-xl bg-slate-900 px-6 py-3 font-semibold text-white">
+          נסה שוב
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <UIContext.Provider value={api}>
+      <div className="min-h-dvh md:flex">
+        <aside className="hidden md:sticky md:top-0 md:flex md:h-dvh md:w-64 md:shrink-0 md:flex-col md:border-e md:border-slate-200 md:bg-white md:p-4">
+          <div className="mb-2 flex items-center gap-2 px-2 text-lg font-bold text-slate-900">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-600 to-teal-600 text-white">✓</span>
+            המשימות שלי
+          </div>
+          <SyncBadge className="mb-3 self-start" />
+          <div className="min-h-0 flex-1 overflow-y-auto pb-20">
+            <Sidebar route={route} />
+          </div>
+        </aside>
+
+        <div className="min-w-0 flex-1">
+          <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur md:hidden">
+            <div className="flex items-center justify-between gap-2 px-4 py-2.5">
+              <div className="flex min-w-0 items-center gap-2 font-bold text-slate-900">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-600 to-teal-600 text-sm text-white">✓</span>
+                <span className="truncate">{title}</span>
+              </div>
+              <SyncBadge className="max-w-[60%]" />
+            </div>
+            <Chips route={route} />
+          </header>
+
+          <main className="mx-auto max-w-3xl px-4 py-5 pb-32 md:px-8 md:py-8">
+            {route.name === "space" ? <SpaceView key={route.id} spaceId={route.id} /> : <Dashboard />}
+          </main>
+        </div>
+      </div>
+
+      {!agentOpen && (
+        <button
+          type="button"
+          onClick={() => setAgentOpen(true)}
+          aria-label="דבר עם הסוכן"
+          className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-40 flex h-14 items-center gap-2 rounded-full bg-gradient-to-br from-indigo-600 to-violet-600 px-5 text-white shadow-xl active:scale-95"
+        >
+          <span className="text-xl">✨</span>
+          <span className="text-sm font-semibold">סוכן</span>
+        </button>
+      )}
+      <AgentChat open={agentOpen} onClose={() => setAgentOpen(false)} route={route} />
+
+      {editor && (editor.kind === "task-new" || editor.kind === "task-edit") && (
+        <TaskSheet key={editor.kind === "task-edit" ? editor.id : "new"} target={editor} />
+      )}
+      {editor && (editor.kind === "space-new" || editor.kind === "space-edit") && (
+        <SpaceSheet key={editor.kind === "space-edit" ? editor.id : "new"} target={editor} />
+      )}
+
+      <div className="pointer-events-none fixed inset-x-0 bottom-24 z-[80] flex flex-col items-center gap-2 px-4 md:bottom-6">
+        {toasts.map((t) => (
+          <div key={t.id} className="pointer-events-auto flex items-center gap-3 rounded-xl bg-slate-900 px-4 py-2.5 text-sm text-white shadow-xl">
+            <span>{t.text}</span>
+            {t.onAction && (
+              <button
+                type="button"
+                onClick={() => {
+                  t.onAction?.();
+                  setToasts((x) => x.filter((y) => y.id !== t.id));
+                }}
+                className="font-semibold text-amber-300"
+              >
+                {t.actionLabel}
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+    </UIContext.Provider>
+  );
+}

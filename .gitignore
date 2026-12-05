@@ -43,3 +43,6 @@ next-env.d.ts
 # local tooling / personal data (repo is public)
 .claude/
 migration/
+
+.vercel
+.env*

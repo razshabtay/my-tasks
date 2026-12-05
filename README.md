@@ -1,36 +1,41 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# המשימות שלי (My Tasks)
 
-## Getting Started
+מערכת משימות אישית בעברית (RTL), מותאמת קודם כל לאייפון, עובדת גם בלי אינטרנט, עם סוכן AI בצ'אט.
 
-First, run the development server:
+- **מרחבים** (בית, עבודה, העשרה עצמית, זוגיות, שונות, ואפשר להוסיף), לכל מרחב צבע ופתק חופשי.
+- **משימות**: עדיפות (אדום › צהוב › ירוק › כחול › זבנג וגמרנו › כשבארץ יתעוררו › בלי), סטטוס, תאריך יעד (בלי שעה), הערה, תגיות, תמונות, הכתבה בקול.
+- **משימות חוזרות**: כל N ימים/שבועות/חודשים/שנים, ימי חול, יום ה-N בחודש, סוף חודש, עם סיום אחרי N פעמים או עד תאריך. סימון וי מקדם מיד למועד הבא.
+- **תצוגות**: הכול, 7 ימים, 10 ימים, פתק. דשבורד עם בחירת מרחבים.
+- **עובד אופליין**: הכול נשמר ב-IndexedDB במכשיר ומסתנכרן ל-Postgres כשחוזר חיבור (last-write-wins).
+- **סוכן**: צ'אט שקורא/מוסיף/מעדכן/מוחק משימות בתוך המרחבים שנבחרו (ההיקף נאכף בשרת). פעולות על יותר מ-3 משימות, מחיקות, מייל ו-Grok דורשים אישור במסך.
+
+## טכנולוגיה
+
+Next.js 16 (App Router), React 19, TypeScript, Tailwind 4, Postgres (Neon) דרך `pg`, vitest. PWA עם service worker כתוב ביד.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev      # פיתוח
+npm test         # בדיקות יחידה (חזרות, טווחי ימים)
+npm run build && npm start
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## משתני סביבה
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| משתנה | חובה | תיאור |
+| --- | --- | --- |
+| `DATABASE_URL` | כן | חיבור Postgres (Neon) |
+| `OPENROUTER_API_KEY` | לסוכן ולתמלול | מפתח OpenRouter |
+| `OPENROUTER_MODEL` | לא | ברירת מחדל `openai/gpt-6-luna` |
+| `OPENROUTER_STT_MODEL` | לא | ברירת מחדל `google/gemini-3.8-flash` |
+| `ACTIONS_PIN` | לפעולות חיצוניות | PIN שנדרש לשליחת מייל והפעלת Grok |
+| `GROK_WEBHOOK_URL`, `GROK_WEBHOOK_KEY` | לא | Webhook של Routine ב-Grok Bot |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | לא | OAuth ל-Gmail (הרשאת `gmail.send` בלבד) |
+| `APP_URL` | לא | כתובת האתר, אם צריך לקבע את ה-redirect של Google |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+בלי המשתנים האופציונליים האפליקציה עולה והכלים החיצוניים מוצגים כ"עוד לא מחובר".
 
-## Learn More
+## הערות
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- באייפון צריך "הוסף למסך הבית" כדי ש-Safari לא ימחק את הנתונים המקומיים אחרי שבוע ללא שימוש.
+- אין סיסמה לאפליקציה. מי שיש לו את הכתובת רואה את המשימות ויכול להפעיל את הסוכן. פעולות חיצוניות מוגנות ב-PIN.
