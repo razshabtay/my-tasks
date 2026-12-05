@@ -32,9 +32,34 @@ export type { Column };
 
 type Order = Record<string, string[]>;
 
-/** how close to the board's side edge (px) a dragged card starts scrolling the board, and the top speed (px/s) at the very edge */
-const EDGE_ZONE = 96;
-const EDGE_SPEED = 900;
+/**
+ * Dragging a card to the side of the board moves the board:
+ * - one day per screen (phone): a step to the next day after a short hold at the edge, then another step each time the hold goes on;
+ * - several days on screen (tablet, desktop): a gentle continuous scroll that speeds up the closer the card is to the edge.
+ */
+const STEP_ZONE = 64;
+const STEP_FIRST_MS = 350;
+const STEP_NEXT_MS = 900;
+const GLIDE_ZONE = 96;
+const GLIDE_SPEED = 520;
+
+/** Scroll the board so the next day in the given direction (-1 = the left side, +1 = the right side) sits in the middle of the screen. */
+function stepBoard(board: HTMLElement, dir: -1 | 1) {
+  const box = board.getBoundingClientRect();
+  const mid = (box.left + box.right) / 2;
+  const centres = [...board.children]
+    .filter((c) => c.tagName === "SECTION")
+    .map((c) => {
+      const r = c.getBoundingClientRect();
+      return (r.left + r.right) / 2;
+    });
+  const next =
+    dir < 0
+      ? centres.filter((x) => x < mid - 8).sort((a, b) => b - a)[0]
+      : centres.filter((x) => x > mid + 8).sort((a, b) => a - b)[0];
+  if (next === undefined) return;
+  board.scrollTo({ left: board.scrollLeft + (next - mid), behavior: "smooth" });
+}
 
 const COL = "col:";
 const isColId = (id: UniqueIdentifier) => String(id).startsWith(COL);
@@ -88,21 +113,39 @@ export function DayBoard({
     let raf = 0;
     let last = performance.now();
     let carry = 0;
+    let edge = 0; // which side the card is held at now (0 = none)
+    let since = 0; // when it got there
+    let stepped = false; // already stepped a day during this hold
     const tick = (now: number) => {
       const dt = Math.min(now - last, 50) / 1000;
       last = now;
       const x = pointerX.current;
-      if (x !== null) {
+      const first = el.firstElementChild;
+      if (x !== null && first) {
         const rect = el.getBoundingClientRect();
-        const zone = Math.min(EDGE_ZONE, rect.width / 4);
-        const dir = x < rect.left + zone ? -1 : x > rect.right - zone ? 1 : 0;
-        if (dir) {
-          const depth = dir < 0 ? (rect.left + zone - x) / zone : (x - (rect.right - zone)) / zone;
-          carry += dir * Math.min(depth, 1) * EDGE_SPEED * dt;
-          const whole = Math.trunc(carry);
-          if (whole) {
-            el.scrollLeft += whole;
-            carry -= whole;
+        const onePerScreen = first.getBoundingClientRect().width > rect.width * 0.75;
+        if (onePerScreen) {
+          const dir = x < rect.left + STEP_ZONE ? -1 : x > rect.right - STEP_ZONE ? 1 : 0;
+          if (dir !== edge) {
+            edge = dir;
+            since = now;
+            stepped = false;
+          } else if (dir && now - since >= (stepped ? STEP_NEXT_MS : STEP_FIRST_MS)) {
+            stepBoard(el, dir);
+            since = now;
+            stepped = true;
+          }
+        } else {
+          const zone = Math.min(GLIDE_ZONE, rect.width / 4);
+          const dir = x < rect.left + zone ? -1 : x > rect.right - zone ? 1 : 0;
+          if (dir) {
+            const depth = Math.min(dir < 0 ? (rect.left + zone - x) / zone : (x - (rect.right - zone)) / zone, 1);
+            carry += dir * depth * depth * GLIDE_SPEED * dt;
+            const whole = Math.trunc(carry);
+            if (whole) {
+              el.scrollLeft += whole;
+              carry -= whole;
+            }
           }
         }
       }
