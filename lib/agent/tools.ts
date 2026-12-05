@@ -98,7 +98,6 @@ const FILTER = (order: PriorityOrder) => ({
     due_before: { type: "string", description: "YYYY-MM-DD, tasks due strictly before this date." },
     due_after: { type: "string", description: "YYYY-MM-DD, tasks due strictly after this date." },
     due_on: { type: "string", description: "YYYY-MM-DD, tasks due exactly on this date." },
-    overdue: { type: "boolean", description: "Open tasks whose due date is before today." },
     has_due: { type: "boolean", description: "true = has a due date, false = no due date." },
     repeating: { type: "boolean" },
     text: { type: "string", description: "Substring to find in title or note." },
@@ -238,7 +237,7 @@ export function toolDefs(order: PriorityOrder, source: "app" | "grok" = "app") {
       function: {
         name: "summarize_tasks",
         description:
-          "Statistics for the selected spaces: totals, overdue, due today/this week, counts per priority and space, the most important tasks. Use it for questions about what matters most.",
+          "Statistics for the selected spaces: totals, due today/this week, counts per priority and space, the most important tasks. Use it for questions about what matters most.",
         parameters: { type: "object", properties: { filter: FILTER_SCHEMA } },
       },
     },
@@ -295,7 +294,6 @@ function cleanFilter(raw: unknown, order: PriorityOrder): TaskFilter {
     if (ids.length) f.priorities_all = ids;
   }
   for (const k of ["due_before", "due_after", "due_on"] as const) if (isDateStr(o[k])) f[k] = o[k] as string;
-  if (typeof o.overdue === "boolean") f.overdue = o.overdue;
   if (typeof o.has_due === "boolean") f.has_due = o.has_due;
   if (typeof o.repeating === "boolean") f.repeating = o.repeating;
   if (typeof o.text === "string" && o.text.trim()) f.text = o.text.trim().slice(0, 200);

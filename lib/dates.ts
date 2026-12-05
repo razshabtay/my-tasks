@@ -73,14 +73,14 @@ export function formatShort(s: string, today?: string): string {
   return dm(s);
 }
 
-export type DueTone = "overdue" | "today" | "soon" | "future";
+export type DueTone = "past" | "today" | "soon" | "future";
 
 export function formatDue(due: string, today: string): { text: string; tone: DueTone } {
   const diff = diffDays(due, today);
   if (diff === 0) return { text: "היום", tone: "today" };
   if (diff === 1) return { text: "מחר", tone: "soon" };
-  if (diff === -1) return { text: "אתמול", tone: "overdue" };
-  if (diff < 0) return { text: `לפני ${-diff} ימים · ${formatShort(due, today)}`, tone: "overdue" };
+  if (diff === -1) return { text: "אתמול", tone: "past" };
+  if (diff < 0) return { text: `לפני ${-diff} ימים · ${formatShort(due, today)}`, tone: "past" };
   if (diff <= 6) return { text: `יום ${DAY_SHORT[weekday(due)]} · ${dm(due)}`, tone: "soon" };
   return { text: formatShort(due, today), tone: "future" };
 }

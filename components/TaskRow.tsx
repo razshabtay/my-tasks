@@ -8,7 +8,7 @@ import type { Task } from "@/lib/types";
 import { cn, useUI } from "./ui";
 
 const TONE: Record<string, string> = {
-  overdue: "text-red-600 bg-red-50",
+  past: "text-slate-500 bg-slate-100",
   today: "text-emerald-700 bg-emerald-50",
   soon: "text-slate-700 bg-slate-100",
   future: "text-slate-500 bg-slate-100",

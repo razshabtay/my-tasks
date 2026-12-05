@@ -75,8 +75,8 @@ describe("dates", () => {
   it("10 days", () => {
     expect(ids(applyFilters(all, f({ dates: ["ten"] }), ctx))).toEqual(ids([today, tomorrow, day7, day8, day10]));
   });
-  it("overdue and undated together", () => {
-    expect(ids(applyFilters(all, f({ dates: ["overdue", "undated"] }), ctx))).toEqual(ids([overdue, undated]));
+  it("a stored filter that still carries the removed overdue preset just drops it", () => {
+    expect(normalizeFilters({ dates: ["overdue", "today"] }).dates).toEqual(["today"]);
   });
   it("later = after 10 days", () => {
     expect(ids(applyFilters(all, f({ dates: ["later"] }), ctx))).toEqual(ids([far]));

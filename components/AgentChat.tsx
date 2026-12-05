@@ -24,7 +24,7 @@ interface AgentStatus {
   agent: boolean;
 }
 
-const SUGGESTIONS = ["מה המשימות הכי חשובות?", "מה באיחור?", "מה יש לי השבוע?"];
+const SUGGESTIONS = ["מה המשימות הכי חשובות?", "מה יש לי היום?", "מה יש לי השבוע?"];
 
 /** The model sometimes slips in Markdown; the chat shows plain text. */
 function plain(s: string): string {

@@ -4,7 +4,7 @@ import type { Task } from "./types";
 /** "no priority" as a value in `TaskFilters.priorities` (every other value is a priority id). */
 export const NO_PRIORITY = "none";
 
-export type DatePreset = "overdue" | "today" | "tomorrow" | "week" | "ten" | "undated" | "later";
+export type DatePreset = "today" | "tomorrow" | "week" | "ten" | "undated" | "later";
 export type StatusFilter = "any" | "open" | "doing" | "todo" | "done";
 
 export interface TaskFilters {
@@ -45,9 +45,8 @@ export function emptyFilters(): TaskFilters {
   };
 }
 
-export const DATE_PRESETS: DatePreset[] = ["overdue", "today", "tomorrow", "week", "ten", "undated", "later"];
+export const DATE_PRESETS: DatePreset[] = ["today", "tomorrow", "week", "ten", "undated", "later"];
 export const DATE_LABEL: Record<DatePreset, string> = {
-  overdue: "באיחור",
   today: "היום",
   tomorrow: "מחר",
   week: "7 ימים",
@@ -116,8 +115,6 @@ function matchesDate(due: string | null, f: TaskFilters, today: string): boolean
     switch (p) {
       case "undated":
         return due === null;
-      case "overdue":
-        return due !== null && due < today;
       case "today":
         return due === today;
       case "tomorrow":

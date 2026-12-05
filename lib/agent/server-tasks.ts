@@ -25,7 +25,6 @@ export interface TaskFilter {
   due_before?: string;
   due_after?: string;
   due_on?: string;
-  overdue?: boolean;
   has_due?: boolean;
   text?: string;
   repeating?: boolean;
@@ -99,7 +98,6 @@ export async function loadTasks(
   if (isDateStr(filter.due_before)) conds.push(`due_date IS NOT NULL AND due_date < ${p(filter.due_before)}`);
   if (isDateStr(filter.due_after)) conds.push(`due_date IS NOT NULL AND due_date > ${p(filter.due_after)}`);
   if (isDateStr(filter.due_on)) conds.push(`due_date = ${p(filter.due_on)}`);
-  if (filter.overdue) conds.push(`done = false AND due_date IS NOT NULL AND due_date < ${p(today)}`);
   if (filter.has_due === true) conds.push("due_date IS NOT NULL");
   if (filter.has_due === false) conds.push("due_date IS NULL");
   if (filter.repeating === true) conds.push("repeat IS NOT NULL");
@@ -347,14 +345,12 @@ export async function insertTasks(items: NewTaskInput[], today: string): Promise
 
 export interface Summary {
   open_total: number;
-  overdue: number;
   due_today: number;
   due_next_7_days: number;
   no_due_date: number;
   by_priority: Record<string, number>;
   by_space: Record<string, number>;
   top_important: TaskView[];
-  most_overdue: TaskView[];
 }
 
 export function summarize(tasks: Task[], spaces: Space[], today: string, order: PriorityOrder = makePriorityOrder()): Summary {
@@ -374,17 +370,11 @@ export function summarize(tasks: Task[], spaces: Space[], today: string, order: 
   }
   return {
     open_total: open.length,
-    overdue: open.filter((t) => t.due_date && t.due_date < today).length,
     due_today: open.filter((t) => t.due_date === today).length,
     due_next_7_days: open.filter((t) => t.due_date && t.due_date >= today && t.due_date <= week).length,
     no_due_date: open.filter((t) => !t.due_date).length,
     by_priority,
     by_space,
     top_important: [...open].sort(order.compareTasks).slice(0, 10).map((t) => toView(t, names, order)),
-    most_overdue: open
-      .filter((t) => t.due_date && t.due_date < today)
-      .sort((a, b) => (a.due_date! < b.due_date! ? -1 : 1))
-      .slice(0, 5)
-      .map((t) => toView(t, names, order)),
   };
 }

@@ -42,7 +42,7 @@ export function todayColumn(tasks: Task[], today: string, order: PriorityOrder):
 
 /**
  * The day board: one column per day for `days` days starting today · later · undated.
- * There is no overdue column (by choice): overdue tasks are in the full list ("כל המשימות") and the "באיחור" filter.
+ * There is no overdue column or overdue concept anywhere in the app (by choice): tasks with a past date are only in the full list ("כל המשימות").
  * The later column is ordered by priority only; the day columns and the undated one also keep
  * the order you placed by hand (see `PriorityOrder.orderDay`).
  */
