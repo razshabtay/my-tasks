@@ -1,0 +1,542 @@
+"use client";
+
+import { useSyncExternalStore } from "react";
+import { idbDelete, idbGet, idbGetAll, idbPut, idbPutMany } from "./client-db";
+import { todayStr } from "./dates";
+import { advanceRecurring } from "./recurrence";
+import type { Attachment, Priority, Repeat, Setting, Space, Status, SyncPayload, Task } from "./types";
+
+/* ------------------------------------------------------------------ state */
+
+export interface SyncState {
+  status: "idle" | "syncing" | "offline" | "error";
+  /** number of local changes not yet sent to the cloud */
+  pending: number;
+  lastSync: number | null;
+  /** false until the very first successful pull (a brand-new device needs the internet once) */
+  firstSyncDone: boolean;
+}
+
+export interface AppState {
+  ready: boolean;
+  spaces: Space[];
+  tasks: Task[];
+  attachments: Attachment[];
+  settings: Record<string, Setting>;
+  sync: SyncState;
+}
+
+let state: AppState = {
+  ready: false,
+  spaces: [],
+  tasks: [],
+  attachments: [],
+  settings: {},
+  sync: { status: "idle", pending: 0, lastSync: null, firstSyncDone: false },
+};
+
+const listeners = new Set<() => void>();
+
+function setState(patch: Partial<AppState>) {
+  state = { ...state, ...patch };
+  listeners.forEach((l) => l());
+}
+
+function setSync(patch: Partial<SyncState>) {
+  setState({ sync: { ...state.sync, ...patch } });
+}
+
+export function getState(): AppState {
+  return state;
+}
+
+export function subscribe(l: () => void): () => void {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
+export function useAppState(): AppState {
+  return useSyncExternalStore(subscribe, getState, getState);
+}
+
+/* ---------------------------------------------------------------- helpers */
+
+const now = () => Date.now();
+const uid = () => crypto.randomUUID();
+
+/** Strictly newer than the previous version, even if two edits land in the same millisecond. */
+const bump = (prev: number) => Math.max(now(), prev + 1);
+
+type Table = "spaces" | "tasks" | "attachments" | "settings";
+interface OutboxEntry {
+  key: string;
+  table: Table;
+  id: string;
+}
+
+const outboxKeys = new Set<string>();
+
+function queue(table: Table, id: string) {
+  const key = `${table}:${id}`;
+  if (!outboxKeys.has(key)) {
+    outboxKeys.add(key);
+    setSync({ pending: outboxKeys.size });
+  }
+  void idbPut("outbox", { key, table, id } satisfies OutboxEntry);
+  scheduleSync();
+}
+
+function swallow(e: unknown) {
+  console.error("local store write failed", e);
+}
+
+/* -------------------------------------------------------------------- init */
+
+let initPromise: Promise<void> | null = null;
+
+export function initStore(): Promise<void> {
+  if (!initPromise) initPromise = doInit();
+  return initPromise;
+}
+
+async function doInit() {
+  const [spaces, tasks, attachments, settings, outbox, cursor, firstDone, last] = await Promise.all([
+    idbGetAll<Space>("spaces"),
+    idbGetAll<Task>("tasks"),
+    idbGetAll<Attachment>("attachments"),
+    idbGetAll<Setting>("settings"),
+    idbGetAll<OutboxEntry>("outbox"),
+    idbGet<{ key: string; value: number }>("meta", "cursor"),
+    idbGet<{ key: string; value: boolean }>("meta", "firstSyncDone"),
+    idbGet<{ key: string; value: number }>("meta", "lastSync"),
+  ]);
+  outbox.forEach((o) => outboxKeys.add(o.key));
+  syncCursor = cursor?.value ?? 0;
+  setState({
+    ready: true,
+    spaces,
+    tasks,
+    attachments,
+    settings: Object.fromEntries(settings.map((s) => [s.key, s])),
+    sync: {
+      status: "idle",
+      pending: outboxKeys.size,
+      lastSync: last?.value ?? null,
+      firstSyncDone: firstDone?.value === true,
+    },
+  });
+
+  window.addEventListener("online", () => void syncNow());
+  window.addEventListener("offline", () => setSync({ status: "offline" }));
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") void syncNow();
+  });
+  setInterval(() => {
+    if (document.visibilityState === "visible") void syncNow();
+  }, 60_000);
+  if (!navigator.onLine) setSync({ status: "offline" });
+  void syncNow();
+}
+
+/* --------------------------------------------------------------------- sync */
+
+let syncCursor = 0;
+let syncing = false;
+let again = false;
+let timer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleSync() {
+  if (timer) clearTimeout(timer);
+  timer = setTimeout(() => void syncNow(), 700);
+}
+
+function pickTable(table: Table, id: string): { rec: Space | Task | Attachment | Setting | undefined } {
+  switch (table) {
+    case "spaces":
+      return { rec: state.spaces.find((x) => x.id === id) };
+    case "tasks":
+      return { rec: state.tasks.find((x) => x.id === id) };
+    case "attachments":
+      return { rec: state.attachments.find((x) => x.id === id) };
+    case "settings":
+      return { rec: state.settings[id] };
+  }
+}
+
+/** Send local changes, receive remote ones, upload pending photos. Safe to call any time. */
+export async function syncNow(): Promise<boolean> {
+  if (!state.ready) return false;
+  if (syncing) {
+    again = true;
+    return false;
+  }
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    setSync({ status: "offline" });
+    return false;
+  }
+  syncing = true;
+  setSync({ status: "syncing" });
+  try {
+    do {
+      again = false;
+      const entries = [...outboxKeys].map((key) => {
+        const i = key.indexOf(":");
+        return { key, table: key.slice(0, i) as Table, id: key.slice(i + 1) };
+      });
+      const changes: Record<string, unknown[]> = {};
+      const sent = new Map<string, number>(); // key -> updated_at that was sent
+      const orphaned: string[] = []; // outbox entries whose record no longer exists
+      for (const e of entries) {
+        const { rec } = pickTable(e.table, e.id);
+        if (!rec) {
+          orphaned.push(e.key);
+          continue;
+        }
+        (changes[e.table] ??= []).push(rec);
+        sent.set(e.key, (rec as { updated_at: number }).updated_at);
+      }
+      const ctrl = new AbortController();
+      const to = setTimeout(() => ctrl.abort(), 25_000);
+      let res: Response;
+      try {
+        res = await fetch("/api/sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ since: syncCursor, changes }),
+          signal: ctrl.signal,
+        });
+      } finally {
+        clearTimeout(to);
+      }
+      if (!res.ok) throw new Error(`sync ${res.status}`);
+      const data = (await res.json()) as Required<SyncPayload> & { cursor: number };
+
+      // Drop outbox entries that were sent and not edited again meanwhile.
+      const cleared: string[] = [...orphaned];
+      for (const [key, sentAt] of sent) {
+        const i = key.indexOf(":");
+        const { rec } = pickTable(key.slice(0, i) as Table, key.slice(i + 1));
+        if (!rec || (rec as { updated_at: number }).updated_at === sentAt) cleared.push(key);
+      }
+      for (const key of cleared) {
+        outboxKeys.delete(key);
+        void idbDelete("outbox", key);
+      }
+
+      await mergePulled(data);
+      syncCursor = Math.max(syncCursor, data.cursor);
+      await idbPutMany("meta", [
+        { key: "cursor", value: syncCursor },
+        { key: "firstSyncDone", value: true },
+        { key: "lastSync", value: now() },
+      ]);
+      setSync({ pending: outboxKeys.size, lastSync: now(), firstSyncDone: true });
+      await uploadPendingBlobs();
+      if (outboxKeys.size > 0 && sent.size > 0) again = true; // edits made while syncing
+    } while (again);
+    setSync({ status: "idle" });
+    return true;
+  } catch (e) {
+    console.warn("sync failed", e);
+    setSync({ status: navigator.onLine ? "error" : "offline", pending: outboxKeys.size });
+    return false;
+  } finally {
+    syncing = false;
+  }
+}
+
+function newer<T extends { updated_at: number }>(incoming: T, local: T | undefined): boolean {
+  return !local || incoming.updated_at > local.updated_at;
+}
+
+async function mergePulled(data: Required<SyncPayload>) {
+  const spaces = new Map(state.spaces.map((x) => [x.id, x]));
+  const tasks = new Map(state.tasks.map((x) => [x.id, x]));
+  const atts = new Map(state.attachments.map((x) => [x.id, x]));
+  const settings = { ...state.settings };
+  const ch = { spaces: [] as Space[], tasks: [] as Task[], atts: [] as Attachment[], settings: [] as Setting[] };
+
+  for (const s of data.spaces) if (newer(s, spaces.get(s.id))) (spaces.set(s.id, s), ch.spaces.push(s));
+  for (const t of data.tasks) if (newer(t, tasks.get(t.id))) (tasks.set(t.id, t), ch.tasks.push(t));
+  for (const a of data.attachments) {
+    if (newer(a, atts.get(a.id))) {
+      atts.set(a.id, a);
+      ch.atts.push(a);
+      if (a.deleted) void idbDelete("blobs", a.id);
+    }
+  }
+  for (const s of data.settings) if (newer(s, settings[s.key])) (settings[s.key] = s, ch.settings.push(s));
+
+  if (!ch.spaces.length && !ch.tasks.length && !ch.atts.length && !ch.settings.length) return;
+  await Promise.all([
+    idbPutMany("spaces", ch.spaces),
+    idbPutMany("tasks", ch.tasks),
+    idbPutMany("attachments", ch.atts),
+    idbPutMany("settings", ch.settings),
+  ]);
+  setState({
+    spaces: [...spaces.values()],
+    tasks: [...tasks.values()],
+    attachments: [...atts.values()],
+    settings,
+  });
+}
+
+interface BlobRow {
+  id: string;
+  blob: Blob;
+  uploaded: boolean;
+}
+
+async function uploadPendingBlobs() {
+  const rows = (await idbGetAll<BlobRow>("blobs")).filter((r) => !r.uploaded);
+  for (const r of rows) {
+    // the metadata row must reach the server first (it is, because the outbox was just flushed)
+    if (outboxKeys.has(`attachments:${r.id}`)) continue;
+    const att = state.attachments.find((a) => a.id === r.id);
+    if (!att || att.deleted) {
+      await idbDelete("blobs", r.id);
+      continue;
+    }
+    const res = await fetch(`/api/attachments/${encodeURIComponent(r.id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": r.blob.type || "image/jpeg" },
+      body: r.blob,
+    });
+    if (res.ok) await idbPut("blobs", { ...r, uploaded: true });
+  }
+}
+
+/* ------------------------------------------------------------------ spaces */
+
+export function createSpace(input: { name: string; color: string }): Space {
+  const maxSort = state.spaces.filter((s) => !s.deleted).reduce((m, s) => Math.max(m, s.sort), -1);
+  const space: Space = {
+    id: uid(),
+    name: input.name.trim(),
+    color: input.color,
+    sort: maxSort + 1,
+    note: "",
+    updated_at: now(),
+    deleted: false,
+  };
+  setState({ spaces: [...state.spaces, space] });
+  void idbPut("spaces", space).catch(swallow);
+  queue("spaces", space.id);
+  return space;
+}
+
+export function updateSpace(id: string, patch: Partial<Pick<Space, "name" | "color" | "note" | "sort">>) {
+  const prev = state.spaces.find((s) => s.id === id);
+  if (!prev) return;
+  const next: Space = { ...prev, ...patch, updated_at: bump(prev.updated_at) };
+  setState({ spaces: state.spaces.map((s) => (s.id === id ? next : s)) });
+  void idbPut("spaces", next).catch(swallow);
+  queue("spaces", id);
+}
+
+/** Soft-deletes the space together with its tasks and photos. */
+export function deleteSpace(id: string) {
+  const prev = state.spaces.find((s) => s.id === id);
+  if (!prev) return;
+  const space: Space = { ...prev, deleted: true, updated_at: bump(prev.updated_at) };
+  const gone = state.tasks.filter((x) => x.space_id === id && !x.deleted).map((x) => ({ ...x, deleted: true, updated_at: bump(x.updated_at) }));
+  const goneIds = new Set(gone.map((x) => x.id));
+  const goneAtts = state.attachments
+    .filter((a) => goneIds.has(a.task_id) && !a.deleted)
+    .map((a) => ({ ...a, deleted: true, updated_at: bump(a.updated_at) }));
+  setState({
+    spaces: state.spaces.map((s) => (s.id === id ? space : s)),
+    tasks: state.tasks.map((x) => gone.find((g) => g.id === x.id) ?? x),
+    attachments: state.attachments.map((a) => goneAtts.find((g) => g.id === a.id) ?? a),
+  });
+  void idbPut("spaces", space).catch(swallow);
+  void idbPutMany("tasks", gone).catch(swallow);
+  void idbPutMany("attachments", goneAtts).catch(swallow);
+  queue("spaces", id);
+  gone.forEach((x) => queue("tasks", x.id));
+  goneAtts.forEach((a) => {
+    queue("attachments", a.id);
+    void idbDelete("blobs", a.id);
+  });
+}
+
+/* ------------------------------------------------------------------- tasks */
+
+export interface NewTask {
+  space_id: string;
+  title: string;
+  priority?: Priority;
+  status?: Status;
+  due_date?: string | null;
+  note?: string;
+  labels?: string[];
+  repeat?: Repeat | null;
+}
+
+export function createTask(input: NewTask): Task {
+  const t = now();
+  const task: Task = {
+    id: uid(),
+    space_id: input.space_id,
+    title: input.title.trim(),
+    priority: input.priority ?? "none",
+    status: input.status ?? "todo",
+    done: false,
+    done_at: null,
+    due_date: input.due_date ?? null,
+    note: input.note ?? "",
+    labels: input.labels ?? [],
+    repeat: input.repeat ?? null,
+    repeat_count: 0,
+    sort: 0,
+    created_at: t,
+    updated_at: t,
+    deleted: false,
+  };
+  setState({ tasks: [...state.tasks, task] });
+  void idbPut("tasks", task).catch(swallow);
+  queue("tasks", task.id);
+  return task;
+}
+
+export type TaskPatch = Partial<
+  Pick<Task, "space_id" | "title" | "priority" | "status" | "due_date" | "note" | "labels" | "repeat" | "done" | "done_at" | "repeat_count" | "deleted">
+>;
+
+export function updateTask(id: string, patch: TaskPatch): Task | undefined {
+  const prev = state.tasks.find((x) => x.id === id);
+  if (!prev) return undefined;
+  const next: Task = { ...prev, ...patch, updated_at: bump(prev.updated_at) };
+  setState({ tasks: state.tasks.map((x) => (x.id === id ? next : x)) });
+  void idbPut("tasks", next).catch(swallow);
+  queue("tasks", id);
+  return next;
+}
+
+/** Puts a task back exactly as it was (undo). */
+export function restoreTask(before: Task) {
+  const prev = state.tasks.find((x) => x.id === before.id);
+  const next: Task = { ...before, updated_at: bump(prev?.updated_at ?? before.updated_at) };
+  setState({ tasks: prev ? state.tasks.map((x) => (x.id === before.id ? next : x)) : [...state.tasks, next] });
+  void idbPut("tasks", next).catch(swallow);
+  queue("tasks", before.id);
+}
+
+export type CompleteResult =
+  | { kind: "done"; before: Task }
+  | { kind: "advanced"; before: Task; next: string }
+  | { kind: "deleted"; before: Task };
+
+/**
+ * The check-circle:
+ *  - open task            -> done (grey, sinks to the bottom)
+ *  - open recurring task  -> jumps to its next due date (does NOT stay done)
+ *  - done task            -> deleted for good (undo available in the UI)
+ */
+export function toggleComplete(id: string, today: string = todayStr()): CompleteResult | undefined {
+  const task = state.tasks.find((x) => x.id === id);
+  if (!task || task.deleted) return undefined;
+  if (task.done) {
+    updateTask(id, { deleted: true });
+    removeAttachmentsOfTask(id);
+    return { kind: "deleted", before: task };
+  }
+  if (task.repeat) {
+    const adv = advanceRecurring(task.due_date, task.repeat, task.repeat_count, today);
+    if (!adv.finished) {
+      updateTask(id, { due_date: adv.due_date, repeat_count: adv.repeat_count, status: "todo" });
+      return { kind: "advanced", before: task, next: adv.due_date };
+    }
+    updateTask(id, { done: true, done_at: now(), repeat_count: adv.repeat_count });
+    return { kind: "done", before: task };
+  }
+  updateTask(id, { done: true, done_at: now() });
+  return { kind: "done", before: task };
+}
+
+export function deleteTask(id: string): Task | undefined {
+  const task = state.tasks.find((x) => x.id === id);
+  if (!task) return undefined;
+  updateTask(id, { deleted: true });
+  removeAttachmentsOfTask(id);
+  return task;
+}
+
+/* ------------------------------------------------------------- attachments */
+
+function removeAttachmentsOfTask(taskId: string) {
+  const mine = state.attachments.filter((a) => a.task_id === taskId && !a.deleted);
+  if (!mine.length) return;
+  const gone = mine.map((a) => ({ ...a, deleted: true, updated_at: bump(a.updated_at) }));
+  setState({ attachments: state.attachments.map((a) => gone.find((g) => g.id === a.id) ?? a) });
+  void idbPutMany("attachments", gone).catch(swallow);
+  gone.forEach((a) => {
+    queue("attachments", a.id);
+    void idbDelete("blobs", a.id);
+  });
+}
+
+/** Saves a (already compressed) photo locally first; it uploads when there is a connection. */
+export async function addAttachment(taskId: string, blob: Blob): Promise<Attachment> {
+  const t = now();
+  const att: Attachment = {
+    id: uid(),
+    task_id: taskId,
+    mime: blob.type || "image/jpeg",
+    size: blob.size,
+    created_at: t,
+    updated_at: t,
+    deleted: false,
+  };
+  await idbPut("blobs", { id: att.id, blob, uploaded: false } satisfies BlobRow);
+  setState({ attachments: [...state.attachments, att] });
+  void idbPut("attachments", att).catch(swallow);
+  queue("attachments", att.id);
+  return att;
+}
+
+export function deleteAttachment(id: string) {
+  const prev = state.attachments.find((a) => a.id === id);
+  if (!prev) return;
+  const next = { ...prev, deleted: true, updated_at: bump(prev.updated_at) };
+  setState({ attachments: state.attachments.map((a) => (a.id === id ? next : a)) });
+  void idbPut("attachments", next).catch(swallow);
+  void idbDelete("blobs", id);
+  queue("attachments", id);
+}
+
+/** The photo bytes if this device has them, else null (then use the /api/attachments URL). */
+export async function getLocalBlob(id: string): Promise<Blob | null> {
+  const row = await idbGet<BlobRow>("blobs", id);
+  return row?.blob ?? null;
+}
+
+/* ---------------------------------------------------------------- settings */
+
+export function getSetting<T>(key: string, fallback: T): T {
+  const s = state.settings[key];
+  return s ? (s.value as T) : fallback;
+}
+
+export function setSetting(key: string, value: unknown) {
+  const prev = state.settings[key];
+  const next: Setting = { key, value, updated_at: bump(prev?.updated_at ?? 0) };
+  setState({ settings: { ...state.settings, [key]: next } });
+  void idbPut("settings", next).catch(swallow);
+  queue("settings", key);
+}
+
+/* -------------------------------------------------------------- selectors */
+
+export function activeSpaces(s: AppState = state): Space[] {
+  return s.spaces.filter((x) => !x.deleted).sort((a, b) => a.sort - b.sort);
+}
+
+export function tasksOf(spaceId: string, s: AppState = state): Task[] {
+  return s.tasks.filter((t) => t.space_id === spaceId && !t.deleted);
+}
+
+export function attachmentsOf(taskId: string, s: AppState = state): Attachment[] {
+  return s.attachments.filter((a) => a.task_id === taskId && !a.deleted).sort((a, b) => a.created_at - b.created_at);
+}

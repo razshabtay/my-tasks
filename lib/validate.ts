@@ -1,0 +1,79 @@
+import { isDateStr } from "./dates";
+import { isPriority } from "./priority";
+import { normalizeRepeat } from "./recurrence";
+import type { Attachment, Setting, Space, Task } from "./types";
+
+const str = (x: unknown, max: number, fallback = ""): string =>
+  typeof x === "string" ? x.slice(0, max) : fallback;
+const num = (x: unknown, fallback = 0): number => (typeof x === "number" && Number.isFinite(x) ? x : fallback);
+const idOk = (x: unknown): x is string => typeof x === "string" && x.length > 0 && x.length <= 80;
+
+export function sanitizeSpace(x: unknown): Space | null {
+  const o = x as Partial<Space> | null;
+  if (!o || !idOk(o.id)) return null;
+  const name = str(o.name, 80).trim();
+  if (!name) return null;
+  return {
+    id: o.id,
+    name,
+    color: typeof o.color === "string" && /^#[0-9a-fA-F]{6}$/.test(o.color) ? o.color : "#475569",
+    sort: Math.floor(num(o.sort)),
+    note: str(o.note, 100_000),
+    updated_at: num(o.updated_at, Date.now()),
+    deleted: o.deleted === true,
+  };
+}
+
+export function sanitizeTask(x: unknown): Task | null {
+  const o = x as Partial<Task> | null;
+  if (!o || !idOk(o.id) || !idOk(o.space_id)) return null;
+  const title = str(o.title, 500).trim();
+  if (!title) return null;
+  const now = Date.now();
+  return {
+    id: o.id,
+    space_id: o.space_id,
+    title,
+    priority: isPriority(o.priority) ? o.priority : "none",
+    status: o.status === "doing" ? "doing" : "todo",
+    done: o.done === true,
+    done_at: o.done_at == null ? null : num(o.done_at, now),
+    due_date: isDateStr(o.due_date) ? o.due_date : null,
+    note: str(o.note, 20_000),
+    labels: Array.isArray(o.labels)
+      ? o.labels.filter((l): l is string => typeof l === "string").map((l) => l.slice(0, 40)).slice(0, 20)
+      : [],
+    repeat: normalizeRepeat(o.repeat),
+    repeat_count: Math.max(0, Math.floor(num(o.repeat_count))),
+    sort: Math.floor(num(o.sort)),
+    created_at: num(o.created_at, now),
+    updated_at: num(o.updated_at, now),
+    deleted: o.deleted === true,
+  };
+}
+
+export function sanitizeAttachment(x: unknown): Attachment | null {
+  const o = x as Partial<Attachment> | null;
+  if (!o || !idOk(o.id) || !idOk(o.task_id)) return null;
+  const mime = str(o.mime, 100);
+  if (!/^image\/[a-z0-9.+-]+$/i.test(mime)) return null;
+  const now = Date.now();
+  return {
+    id: o.id,
+    task_id: o.task_id,
+    mime,
+    size: Math.max(0, Math.floor(num(o.size))),
+    created_at: num(o.created_at, now),
+    updated_at: num(o.updated_at, now),
+    deleted: o.deleted === true,
+  };
+}
+
+export function sanitizeSetting(x: unknown): Setting | null {
+  const o = x as Partial<Setting> | null;
+  if (!o || typeof o.key !== "string" || !o.key || o.key.length > 80) return null;
+  if (o.value === undefined) return null;
+  const json = JSON.stringify(o.value);
+  if (json.length > 20_000) return null;
+  return { key: o.key, value: o.value, updated_at: num(o.updated_at, Date.now()) };
+}

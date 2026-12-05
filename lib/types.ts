@@ -1,0 +1,78 @@
+export type Priority = "red" | "yellow" | "green" | "blue" | "purple" | "pink" | "none";
+export type Status = "todo" | "doing";
+
+export type RepeatEnd =
+  | { type: "never" }
+  | { type: "date"; date: string }
+  | { type: "count"; count: number };
+
+export interface Repeat {
+  unit: "day" | "week" | "month" | "year";
+  /** every N units (1 = every day/week/...) */
+  interval: number;
+  /** unit=week: 0=Sunday..6=Saturday. Empty/undefined = same weekday as the due date. */
+  weekdays?: number[];
+  /** unit=month: 'date' = same day of month, 'nth' = Nth weekday, 'last' = last day of month */
+  monthMode?: "date" | "nth" | "last";
+  dayOfMonth?: number;
+  /** monthMode=nth: 1..4 or -1 (last) */
+  nth?: number;
+  nthWeekday?: number;
+  end?: RepeatEnd;
+}
+
+export interface Space {
+  id: string;
+  name: string;
+  color: string;
+  sort: number;
+  note: string;
+  updated_at: number;
+  deleted: boolean;
+}
+
+export interface Task {
+  id: string;
+  space_id: string;
+  title: string;
+  priority: Priority;
+  status: Status;
+  done: boolean;
+  done_at: number | null;
+  /** YYYY-MM-DD, or null = no due date */
+  due_date: string | null;
+  note: string;
+  labels: string[];
+  repeat: Repeat | null;
+  /** how many occurrences of a recurring task were completed so far */
+  repeat_count: number;
+  sort: number;
+  created_at: number;
+  updated_at: number;
+  deleted: boolean;
+}
+
+export interface Attachment {
+  id: string;
+  task_id: string;
+  mime: string;
+  size: number;
+  created_at: number;
+  updated_at: number;
+  deleted: boolean;
+}
+
+export interface Setting {
+  key: string;
+  value: unknown;
+  updated_at: number;
+}
+
+export type TableName = "spaces" | "tasks" | "attachments" | "settings";
+
+export interface SyncPayload {
+  spaces?: Space[];
+  tasks?: Task[];
+  attachments?: Attachment[];
+  settings?: Setting[];
+}
