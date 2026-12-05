@@ -1,13 +1,25 @@
 "use client";
 
 import { go, type Route } from "@/lib/hooks";
+import { useInbox } from "@/lib/inbox-client";
 import { activeSpaces, useAppState } from "@/lib/store";
 import { SortableSpaces } from "./SortableSpaces";
 import { cn, useUI } from "./ui";
 
+/** The little red count on the Botti buttons: new messages from Botti, or requests waiting for approval. */
+function Badge({ n, className }: { n: number; className?: string }) {
+  if (n <= 0) return null;
+  return (
+    <span className={cn("inline-flex min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-xs font-bold leading-5 text-white", className)}>
+      {n > 9 ? "9+" : n}
+    </span>
+  );
+}
+
 export function Sidebar({ route }: { route: Route }) {
   const app = useAppState();
   const { openEditor } = useUI();
+  const { attention } = useInbox();
   const spaces = activeSpaces(app);
   const openCount = (id: string) => app.tasks.filter((t) => t.space_id === id && !t.deleted && !t.done).length;
 
@@ -22,6 +34,11 @@ export function Sidebar({ route }: { route: Route }) {
       <button type="button" className={item(route.name === "dashboard")} onClick={() => go({ name: "dashboard" })}>
         <span>🏠</span>
         <span className="flex-1">דשבורד</span>
+      </button>
+      <button type="button" className={item(false)} onClick={() => openEditor({ kind: "inbox" })}>
+        <span>🤖</span>
+        <span className="flex-1">בוטי</span>
+        <Badge n={attention} />
       </button>
       <div className="px-3 pb-1 pt-4 text-xs font-medium text-slate-400">מרחבים</div>
       <div className="space-y-1">
@@ -60,6 +77,7 @@ export function Sidebar({ route }: { route: Route }) {
 export function Chips({ route }: { route: Route }) {
   const app = useAppState();
   const { openEditor } = useUI();
+  const { attention } = useInbox();
   const spaces = activeSpaces(app);
   const chip = (active: boolean) =>
     cn(
@@ -70,6 +88,10 @@ export function Chips({ route }: { route: Route }) {
     <div className="flex gap-2 overflow-x-auto px-4 pb-3 [scrollbar-width:none]">
       <button type="button" className={chip(route.name === "dashboard")} onClick={() => go({ name: "dashboard" })}>
         🏠 דשבורד
+      </button>
+      <button type="button" className={chip(false)} onClick={() => openEditor({ kind: "inbox" })}>
+        🤖 בוטי
+        <Badge n={attention} className="-me-1" />
       </button>
       <SortableSpaces spaces={spaces} direction="horizontal" itemClassName="shrink-0">
         {(s) => (

@@ -4,19 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useOnline, type Route } from "@/lib/hooks";
 import { activeSpaces, syncNow, useAppState } from "@/lib/store";
 import { VoiceButton } from "./VoiceButton";
+import { PendingCardView, decideCard, readPin, savePin, type PendingCard } from "./pending";
 import { cn, useUI } from "./ui";
-
-interface PendingCard {
-  id: string;
-  tool: string;
-  summary: string;
-  count: number;
-  preview: string[];
-  requiresPin: boolean;
-  state: "idle" | "busy" | "done" | "rejected";
-  needPin?: boolean;
-  error?: string;
-}
 
 interface Msg {
   id: number;
@@ -29,33 +18,17 @@ interface Msg {
 interface AgentStatus {
   pinSet: boolean;
   grok: boolean;
+  /** Botti can send tasks and requests back to the app */
+  grokInbound: boolean;
   gmail: { configured: boolean; connected: boolean };
   agent: boolean;
 }
 
-const PIN_KEY = "actions-pin";
 const SUGGESTIONS = ["מה המשימות הכי חשובות?", "מה באיחור?", "מה יש לי השבוע?"];
 
 /** The model sometimes slips in Markdown; the chat shows plain text. */
 function plain(s: string): string {
   return s.replace(/\*\*(.+?)\*\*/g, "$1").replace(/^#{1,6}\s+/gm, "").replace(/^\s*[*]\s+/gm, "- ");
-}
-
-function readPin(): string {
-  try {
-    return localStorage.getItem(PIN_KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function savePin(pin: string) {
-  try {
-    if (pin) localStorage.setItem(PIN_KEY, pin);
-    else localStorage.removeItem(PIN_KEY);
-  } catch {
-    /* private mode: the PIN just won't be remembered */
-  }
 }
 
 export function AgentChat({ open, onClose, route }: { open: boolean; onClose: () => void; route: Route }) {
@@ -197,31 +170,16 @@ export function AgentChat({ open, onClose, route }: { open: boolean; onClose: ()
   async function decide(msgId: number, card: PendingCard, approve: boolean, pin?: string) {
     if (card.state === "busy") return;
     patchCard(msgId, card.id, { state: "busy", error: undefined });
-    try {
-      const res = await fetch("/api/agent/confirm", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: card.id, approve, pin: pin ?? readPin() }),
-      });
-      const data = (await res.json().catch(() => ({}))) as { message?: string; changed?: boolean; error?: string; needPin?: boolean };
-      if (!res.ok) {
-        if (data.needPin) {
-          savePin("");
-          setHasPin(false);
-        }
-        patchCard(msgId, card.id, { state: "idle", needPin: data.needPin || card.needPin, error: data.error ?? "הפעולה נכשלה." });
-        return;
-      }
-      if (approve && card.requiresPin && pin) {
-        savePin(pin);
-        setHasPin(true);
-      }
-      patchCard(msgId, card.id, { state: approve ? "done" : "rejected" });
-      addMsg({ role: "assistant", text: data.message ?? (approve ? "בוצע." : "בוטל.") });
-      if (data.changed) await syncNow();
-    } catch {
-      patchCard(msgId, card.id, { state: "idle", error: "אין תקשורת עם השרת." });
+    const out = await decideCard(card, approve, pin);
+    if (!out.ok) {
+      if (out.needPin) setHasPin(false);
+      patchCard(msgId, card.id, { state: "idle", needPin: out.needPin || card.needPin, error: out.error });
+      return;
     }
+    if (approve && card.requiresPin && pin) setHasPin(true);
+    patchCard(msgId, card.id, { state: approve ? "done" : "rejected" });
+    addMsg({ role: "assistant", text: out.message });
+    if (out.changed) await syncNow();
   }
 
   async function connectGmail() {
@@ -350,6 +308,10 @@ export function AgentChat({ open, onClose, route }: { open: boolean; onClose: ()
             <div className="flex justify-between">
               <span>Grok Bot</span>
               {connLine(status ? status.grok : null, "מחובר", "עוד לא הוגדר")}
+            </div>
+            <div className="flex justify-between">
+              <span>בוטי שולח לאפליקציה</span>
+              {connLine(status ? status.grokInbound : null, "פעיל", "עוד לא הוגדר")}
             </div>
             <div className="flex justify-between">
               <span>PIN לפעולות חיצוניות</span>
@@ -490,76 +452,5 @@ export function AgentChat({ open, onClose, route }: { open: boolean; onClose: ()
         </form>
       </footer>
     </section>
-  );
-}
-
-function PendingCardView({
-  card,
-  storedPin,
-  onApprove,
-  onReject,
-}: {
-  card: PendingCard;
-  storedPin: boolean;
-  onApprove: (pin?: string) => void;
-  onReject: () => void;
-}) {
-  const [pin, setPin] = useState("");
-  const settled = card.state === "done" || card.state === "rejected";
-  const askPin = card.requiresPin && (!storedPin || card.needPin);
-  const isDelete = card.tool === "delete_tasks";
-  const title = card.tool === "add_tasks" || card.tool === "update_tasks" || card.tool === "delete_tasks" ? `זה ישנה ${card.count} משימות` : "פעולה חיצונית";
-
-  return (
-    <div className={cn("w-full max-w-[92%] rounded-2xl border p-3", isDelete ? "border-red-300 bg-red-50" : "border-amber-300 bg-amber-50", settled && "opacity-60")}>
-      <div className="mb-1 font-bold text-slate-900">{title}</div>
-      <div className="text-sm text-slate-800">{card.summary}</div>
-      {card.preview.length > 0 && (
-        <ul className="mt-1.5 space-y-0.5 text-sm text-slate-600">
-          {card.preview.map((p, i) => (
-            <li key={i} className="truncate">
-              • {p}
-            </li>
-          ))}
-          {card.count > card.preview.length && card.tool.endsWith("_tasks") && <li className="text-slate-500">ועוד {card.count - card.preview.length}…</li>}
-        </ul>
-      )}
-      {card.error && <p className="mt-2 text-sm font-medium text-red-700">{card.error}</p>}
-      {settled ? (
-        <p className="mt-2 text-sm font-semibold text-slate-700">{card.state === "done" ? "✓ אושר" : "✕ לא אושר"}</p>
-      ) : (
-        <>
-          {askPin && (
-            <input
-              type="password"
-              inputMode="numeric"
-              autoComplete="off"
-              value={pin}
-              onChange={(e) => setPin(e.target.value)}
-              placeholder="הזן PIN"
-              className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-center"
-            />
-          )}
-          <div className="mt-2 flex gap-2">
-            <button
-              type="button"
-              disabled={card.state === "busy" || (askPin && !pin.trim())}
-              onClick={() => onApprove(askPin ? pin.trim() : undefined)}
-              className={cn("flex-1 rounded-xl px-4 py-2.5 font-semibold text-white disabled:opacity-50", isDelete ? "bg-red-600" : "bg-emerald-600")}
-            >
-              {card.state === "busy" ? "…" : "מאשר"}
-            </button>
-            <button
-              type="button"
-              disabled={card.state === "busy"}
-              onClick={onReject}
-              className="flex-1 rounded-xl border border-slate-300 bg-white px-4 py-2.5 font-semibold text-slate-700 disabled:opacity-50"
-            >
-              לא מאשר
-            </button>
-          </div>
-        </>
-      )}
-    </div>
   );
 }

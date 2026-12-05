@@ -1,3 +1,4 @@
+import { setPendingState } from "@/lib/agent/inbox-server";
 import { loadPriorityOrder, loadScopeSpaces } from "@/lib/agent/server-tasks";
 import { perform, type Payload } from "@/lib/agent/tools";
 import { query } from "@/lib/db";
@@ -11,6 +12,8 @@ interface StoredPending {
   spaceIds: string[];
   summary: string;
   requiresPin: boolean;
+  /** how long the approval stays valid (Botti's requests live longer than the chat's) */
+  ttlMs?: number;
 }
 
 /** POST { id, approve, pin? } -> { message, changed }. The only place a parked action is executed. */
@@ -25,16 +28,23 @@ export async function POST(req: Request) {
   const row = rows[0];
   if (!row) return Response.json({ error: "הפעולה כבר טופלה או שפג תוקפה." }, { status: 404 });
 
+  const stored = row.payload;
+  // the inbox shows what happened to a request that came from Botti; it is best-effort and never blocks the answer
+  const note = (state: "approved" | "rejected" | "expired", message?: string) =>
+    setPendingState(body.id as string, state, message).catch((e) => console.error("inbox update failed", e));
+
   if (body.approve !== true) {
     await query("DELETE FROM agent_pending WHERE id = $1", [body.id]);
+    await note("rejected");
     return Response.json({ message: "בוטל. לא שיניתי כלום.", changed: false });
   }
-  if (Date.now() - Number(row.created_at) > 30 * 60_000) {
+  const ttl = stored.ttlMs ?? 30 * 60_000;
+  if (Date.now() - Number(row.created_at) > ttl) {
     await query("DELETE FROM agent_pending WHERE id = $1", [body.id]);
-    return Response.json({ error: "פג תוקף האישור (מעל 30 דקות). בקש שוב מהסוכן." }, { status: 410 });
+    await note("expired");
+    return Response.json({ error: stored.ttlMs ? "פג תוקף האישור. בקש מבוטי שוב." : "פג תוקף האישור (מעל 30 דקות). בקש שוב מהסוכן." }, { status: 410 });
   }
 
-  const stored = row.payload;
   if (stored.requiresPin) {
     const pin = await checkPin(req, body.pin);
     if (pin === "unset") return Response.json({ error: "ה-PIN עוד לא הוגדר בשרת (ACTIONS_PIN)." }, { status: 503 });
@@ -50,6 +60,7 @@ export async function POST(req: Request) {
   try {
     const [spaces, order] = await Promise.all([loadScopeSpaces(stored.spaceIds), loadPriorityOrder()]);
     const out = await perform(stored.payload, { today: stored.today, spaces, order });
+    await note("approved", out.message);
     return Response.json({ message: out.message, changed: out.changed });
   } catch (e) {
     console.error("confirm perform failed", e);

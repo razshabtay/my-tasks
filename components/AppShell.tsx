@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { parseHash, useHash, useToday } from "@/lib/hooks";
+import { useInboxToasts } from "@/lib/inbox-client";
 import { initStore, syncNow, useAppState } from "@/lib/store";
 import { processVoiceQueue } from "@/lib/voice";
 import { AgentChat } from "./AgentChat";
 import { Dashboard } from "./Dashboard";
+import { InboxSheet } from "./InboxSheet";
 import { Chips, Sidebar } from "./Nav";
 import { PrioritySheet } from "./PrioritySheet";
 import { SpaceSheet } from "./SpaceSheet";
@@ -79,6 +81,12 @@ export function AppShell() {
     }),
     [today, toast],
   );
+
+  // Botti wrote something while the app is open
+  useInboxToasts(app.ready, (count, last) => {
+    const text = count > 1 ? `בוטי שלח ${count} הודעות` : last.added.length ? `בוטי הוסיף: ${last.added[0]}` : "בוטי שלח הודעה";
+    toast(text, { label: "פתח", run: () => setEditor({ kind: "inbox" }) });
+  });
 
   function setPin(next: boolean) {
     setPinned(next);
@@ -187,6 +195,7 @@ export function AppShell() {
         <SpaceSheet key={editor.kind === "space-edit" ? editor.id : "new"} target={editor} />
       )}
       {editor?.kind === "priorities" && <PrioritySheet onClose={() => setEditor(null)} />}
+      {editor?.kind === "inbox" && <InboxSheet onClose={() => setEditor(null)} />}
 
       <div className="pointer-events-none fixed inset-x-0 bottom-24 z-[80] flex flex-col items-center gap-2 px-4 md:bottom-6">
         {toasts.map((t) => (

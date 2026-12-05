@@ -14,7 +14,8 @@ export type EditorTarget =
   | { kind: "task-edit"; id: string }
   | { kind: "space-new" }
   | { kind: "space-edit"; id: string }
-  | { kind: "priorities" };
+  | { kind: "priorities" }
+  | { kind: "inbox" };
 
 export interface UIApi {
   today: string;

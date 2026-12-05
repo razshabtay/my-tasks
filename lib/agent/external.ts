@@ -28,13 +28,41 @@ export function grokConfigured(): boolean {
   return !!process.env.GROK_WEBHOOK_URL?.trim() && !!process.env.GROK_WEBHOOK_KEY?.trim();
 }
 
+/** Botti may send things back (tasks, reminders, requests) when the app has a key for it. */
+export function grokInboundConfigured(): boolean {
+  return !!process.env.GROK_INBOUND_KEY?.trim();
+}
+
+/** Where Botti posts to reach the app. Never includes the key: Botti keeps that in its own standing instructions. */
+function inboundUrl(): string | null {
+  const base =
+    process.env.APP_URL?.trim().replace(/\/+$/, "") ||
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "");
+  return base && grokInboundConfigured() ? `${base}/api/inbound/grok` : null;
+}
+
 export async function delegateToGrok(instruction: string): Promise<{ ok: boolean; status: number }> {
   const url = process.env.GROK_WEBHOOK_URL!.trim();
   const key = process.env.GROK_WEBHOOK_KEY!.trim();
+  const reply = inboundUrl();
   const res = await fetch(url, {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ instruction, source: "my-tasks", sent_at: new Date().toISOString() }),
+    body: JSON.stringify({
+      instruction,
+      source: "my-tasks",
+      sent_at: new Date().toISOString(),
+      ...(reply
+        ? {
+            reply_to: {
+              url: reply,
+              method: "POST",
+              auth: "Authorization: Bearer <the my-tasks key from your standing instructions>",
+              body: { message: "<a task, a reminder or a request, in Hebrew>" },
+            },
+          }
+        : {}),
+    }),
     signal: AbortSignal.timeout(20_000),
   });
   if (!res.ok) console.error("grok webhook failed", res.status, (await res.text().catch(() => "")).slice(0, 300));

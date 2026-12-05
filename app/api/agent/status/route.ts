@@ -1,4 +1,4 @@
-import { gmailConfigured, gmailConnected, grokConfigured } from "@/lib/agent/external";
+import { gmailConfigured, gmailConnected, grokConfigured, grokInboundConfigured } from "@/lib/agent/external";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +14,7 @@ export async function GET() {
   return Response.json({
     pinSet,
     grok: grokConfigured(),
+    grokInbound: grokInboundConfigured(),
     gmail: { configured: gmailConfigured(), connected: gmail },
     agent: !!process.env.OPENROUTER_API_KEY?.trim(),
   });

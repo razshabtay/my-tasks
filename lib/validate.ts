@@ -77,6 +77,9 @@ export function sanitizeSetting(x: unknown): Setting | null {
   if (!o || typeof o.key !== "string" || !o.key || o.key.length > 80) return null;
   if (o.value === undefined) return null;
   const json = JSON.stringify(o.value);
-  if (json.length > 20_000) return null;
+  // the dashboard note is free text like a space note; the other settings are small
+  if (json.length > (o.key === "dashboardNote" ? 100_500 : 20_000)) return null;
+  // written by the server only (see lib/inbox.ts): a device must never overwrite it
+  if (o.key === "inbox") return null;
   return { key: o.key, value: o.value, updated_at: num(o.updated_at, Date.now()) };
 }

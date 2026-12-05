@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { isDateStr } from "../dates";
 import { query } from "../db";
+import { GROK_PENDING_TTL_MS } from "../inbox";
 import { MANUAL_BASE, type PriorityOrder } from "../priority";
 import { normalizeRepeat } from "../recurrence";
 import type { Space, Status } from "../types";
 import { delegateToGrok, gmailConnected, grokConfigured, isEmail, sendGmail } from "./external";
+import { addInboxItem } from "./inbox-server";
 import {
   arrangeTasks,
   cleanPatch,
@@ -22,6 +24,8 @@ import {
 
 /** More than this many tasks (or any delete / external action) needs the user's explicit OK. */
 export const CONFIRM_OVER = 3;
+/** Tasks and reminders that Botti sends are added by themselves, up to this many per message. */
+export const GROK_AUTO_ADD = 10;
 
 export interface AgentCtx {
   today: string;
@@ -29,6 +33,11 @@ export interface AgentCtx {
   spaces: Space[];
   /** the user's priority definitions and the ordering rules built on them */
   order: PriorityOrder;
+  /**
+   * Who is asking. "grok" = Botti, through the inbound endpoint: it may add tasks and reminders by itself,
+   * everything else is parked for the user's approval (with the PIN) for a week.
+   */
+  source?: "app" | "grok";
 }
 
 export type Payload =
@@ -124,7 +133,7 @@ const REPEAT = {
 const priorityDesc = (order: PriorityOrder) =>
   `A task can have any number of priorities, e.g. red together with pink. Use ids or names. Known: ${priorityLegend(order)}. Ordering: purple always first; then red, yellow, green, blue; pink ('כשבארץ יתעוררו') beats any other colour on the same task and sits after the traffic light.`;
 
-export function toolDefs(order: PriorityOrder) {
+export function toolDefs(order: PriorityOrder, source: "app" | "grok" = "app") {
   const FILTER_SCHEMA = FILTER(order);
   const defs: unknown[] = [
     {
@@ -234,7 +243,7 @@ export function toolDefs(order: PriorityOrder) {
       },
     },
   ];
-  if (grokConfigured()) {
+  if (grokConfigured() && source === "app") {
     defs.push({
       type: "function",
       function: {
@@ -294,10 +303,15 @@ function cleanFilter(raw: unknown, order: PriorityOrder): TaskFilter {
   return f;
 }
 
+/** "משימה אחת" / "3 משימות" */
+const tasksOf = (n: number) => (n === 1 ? "משימה אחת" : `${n} משימות`);
+
 function resolveSpace(ref: unknown, ctx: AgentCtx): Space | string {
   const names = ctx.spaces.map((s) => s.name).join(", ");
   if (typeof ref !== "string" || !ref.trim()) {
     if (ctx.spaces.length === 1) return ctx.spaces[0];
+    // Botti cannot answer a question: no space given = the catch-all one
+    if (ctx.source === "grok") return ctx.spaces.find((s) => s.name === "שונות") ?? ctx.spaces[0];
     return `לא צוין מרחב. המרחבים הזמינים: ${names}`;
   }
   const r = ref.trim();
@@ -353,7 +367,7 @@ async function plan(name: string, args: Record<string, unknown>, ctx: AgentCtx):
         const inScope = new Set((await loadTasks(spaceIds, { ids: wanted, status: "open" }, ctx.today, 2000, ctx.order)).map((t) => t.id));
         const ids = wanted.filter((id) => inScope.has(id));
         if (!ids.length) return { error: "לא נמצאו משימות פתוחות מתאימות בהיקף הנבחר" };
-        return { payload: { tool: "arrange_tasks", mode, ids }, count: ids.length, summary: `לסדר ${ids.length} משימות`, preview: [], requiresPin: false, needsConfirm: false };
+        return { payload: { tool: "arrange_tasks", mode, ids }, count: ids.length, summary: `לסדר ${tasksOf(ids.length)}`, preview: [], requiresPin: false, needsConfirm: false };
       }
       const tasks = await loadTasks(spaceIds, { ...cleanFilter(args.filter, ctx.order), status: "open" }, ctx.today, 2000, ctx.order);
       const handPlaced = tasks.filter((t) => t.sort >= MANUAL_BASE);
@@ -361,7 +375,7 @@ async function plan(name: string, args: Record<string, unknown>, ctx: AgentCtx):
       return {
         payload: { tool: "arrange_tasks", mode, ids: handPlaced.map((t) => t.id) },
         count: handPlaced.length,
-        summary: `לסדר ${handPlaced.length} משימות לפי הרמזור`,
+        summary: `לסדר ${tasksOf(handPlaced.length)} לפי הרמזור`,
         preview: [],
         requiresPin: false,
         needsConfirm: false,
@@ -389,17 +403,20 @@ async function plan(name: string, args: Record<string, unknown>, ctx: AgentCtx):
           status: (item.status === "doing" ? "doing" : "todo") as Status,
           due_date: isDateStr(item.due_date) ? item.due_date : null,
           note: typeof item.note === "string" ? item.note.slice(0, 20_000) : "",
-          labels: Array.isArray(item.labels) ? item.labels.filter((l): l is string => typeof l === "string").slice(0, 10) : [],
+          labels: [
+            ...(Array.isArray(item.labels) ? item.labels.filter((l): l is string => typeof l === "string").slice(0, 10) : []),
+            ...(ctx.source === "grok" ? ["בוטי"] : []),
+          ],
           repeat,
         });
       }
       return {
         payload: { tool: "add_tasks", tasks },
         count: tasks.length,
-        summary: `להוסיף ${tasks.length} משימות`,
+        summary: `להוסיף ${tasksOf(tasks.length)}`,
         preview: preview(tasks.map((t) => t.title)),
         requiresPin: false,
-        needsConfirm: tasks.length > CONFIRM_OVER,
+        needsConfirm: tasks.length > (ctx.source === "grok" ? GROK_AUTO_ADD : CONFIRM_OVER),
       };
     }
     case "update_tasks": {
@@ -420,7 +437,7 @@ async function plan(name: string, args: Record<string, unknown>, ctx: AgentCtx):
       return {
         payload: { tool: "update_tasks", ids: tasks.map((t) => t.id), patch },
         count: tasks.length,
-        summary: `לעדכן ${tasks.length} משימות: ${describePatch(patch, ctx)}`,
+        summary: `לעדכן ${tasksOf(tasks.length)}: ${describePatch(patch, ctx)}`,
         preview: preview(tasks.map((t) => t.title)),
         requiresPin: false,
         needsConfirm: tasks.length > CONFIRM_OVER,
@@ -435,7 +452,7 @@ async function plan(name: string, args: Record<string, unknown>, ctx: AgentCtx):
       return {
         payload: { tool: "delete_tasks", ids: tasks.map((t) => t.id) },
         count: tasks.length,
-        summary: `למחוק ${tasks.length} משימות לצמיתות`,
+        summary: `למחוק ${tasksOf(tasks.length)} לצמיתות`,
         preview: preview(tasks.map((t) => t.title)),
         requiresPin: false,
         needsConfirm: true,
@@ -458,6 +475,7 @@ async function plan(name: string, args: Record<string, unknown>, ctx: AgentCtx):
       };
     }
     case "delegate_to_grok": {
+      if (ctx.source === "grok") return { error: "בוטי לא יכול להפעיל את בוטי" };
       const instruction = typeof args.instruction === "string" ? args.instruction.trim().slice(0, 4000) : "";
       if (!instruction) return { error: "חסרה הוראה" };
       if (!grokConfigured()) return { error: "החיבור ל-Grok Bot עוד לא הוגדר." };
@@ -483,19 +501,19 @@ export async function perform(payload: Payload, ctx: AgentCtx): Promise<{ messag
       const allowed = new Set(ctx.spaces.map((s) => s.id));
       const items = payload.tasks.filter((t) => allowed.has(t.space_id));
       const n = await insertTasks(items, ctx.today);
-      return { message: `נוספו ${n} משימות`, result: { added: n, titles: items.map((t) => t.title) }, changed: n > 0 };
+      return { message: (n === 1 ? "נוספה משימה אחת" : `נוספו ${n} משימות`), result: { added: n, titles: items.map((t) => t.title) }, changed: n > 0 };
     }
     case "update_tasks": {
       // re-check scope: the stored ids must still be inside the selected spaces
       const inScope = await loadTasks(ctx.spaces.map((s) => s.id), { ids: payload.ids, status: "all" }, ctx.today, 2000, ctx.order);
       const r = await updateTasks(inScope.map((t) => t.id), payload.patch, ctx.today);
       const extra = r.advanced ? ` (${r.advanced} חוזרות עברו למועד הבא)` : "";
-      return { message: `עודכנו ${r.updated} משימות${extra}`, result: r, changed: r.updated > 0 };
+      return { message: `${r.updated === 1 ? "עודכנה משימה אחת" : `עודכנו ${r.updated} משימות`}${extra}`, result: r, changed: r.updated > 0 };
     }
     case "delete_tasks": {
       const inScope = await loadTasks(ctx.spaces.map((s) => s.id), { ids: payload.ids, status: "all" }, ctx.today, 2000, ctx.order);
       const n = await deleteTasks(inScope.map((t) => t.id));
-      return { message: `נמחקו ${n} משימות`, result: { deleted: n }, changed: n > 0 };
+      return { message: (n === 1 ? "נמחקה משימה אחת" : `נמחקו ${n} משימות`), result: { deleted: n }, changed: n > 0 };
     }
     case "arrange_tasks": {
       const allowed = new Set((await loadTasks(ctx.spaces.map((s) => s.id), { ids: payload.ids, status: "open" }, ctx.today, 2000, ctx.order)).map((t) => t.id));
@@ -513,6 +531,7 @@ export async function perform(payload: Payload, ctx: AgentCtx): Promise<{ messag
     case "delegate_to_grok": {
       const r = await delegateToGrok(payload.instruction);
       if (!r.ok) throw new Error("Grok Bot לא קיבל את ההוראה. בדוק את החיבור.");
+      await addInboxItem({ direction: "out", text: payload.instruction }).catch((e) => console.error("inbox write failed", e));
       return {
         message: "ההוראה נשלחה ל-Grok Bot. התוצאה תופיע בצ'אט שלו.",
         result: { sent: true, note: "Grok Bot received the instruction; its result appears in its own chat" },
@@ -542,12 +561,17 @@ export async function runTool(name: string, rawArgs: string, ctx: AgentCtx): Pro
   if ("error" in planned) return { kind: "result", result: { error: planned.error }, changed: false };
   if ("result" in planned) return { kind: "result", result: planned.result, changed: false };
 
+  // Botti may only add tasks by itself; everything else it asks for waits for the user, with the PIN
+  if (ctx.source === "grok" && !(planned.payload.tool === "add_tasks" && !planned.needsConfirm)) {
+    planned = { ...planned, needsConfirm: true, requiresPin: true };
+  }
+
   if (planned.needsConfirm) {
     const id = randomUUID();
     await query("INSERT INTO agent_pending (id, created_at, payload) VALUES ($1, $2, $3::jsonb)", [
       id,
       Date.now(),
-      JSON.stringify({ payload: planned.payload, today: ctx.today, spaceIds: ctx.spaces.map((s) => s.id), summary: planned.summary, count: planned.count, preview: planned.preview, requiresPin: planned.requiresPin }),
+      JSON.stringify({ payload: planned.payload, today: ctx.today, spaceIds: ctx.spaces.map((s) => s.id), summary: planned.summary, count: planned.count, preview: planned.preview, requiresPin: planned.requiresPin, ...(ctx.source === "grok" ? { ttlMs: GROK_PENDING_TTL_MS, source: "grok" } : {}) }),
     ]);
     return {
       kind: "pending",
