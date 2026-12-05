@@ -14,7 +14,7 @@ import {
   useAppState,
   usePriorities,
 } from "@/lib/store";
-import type { Priority, Repeat, Status } from "@/lib/types";
+import type { Priority, Repeat } from "@/lib/types";
 import { PENDING_TITLE } from "@/lib/voice";
 import { Attachments } from "./Attachments";
 import { Field, Modal } from "./Modal";
@@ -37,8 +37,6 @@ export function TaskSheet({ target }: { target: Target }) {
   const [spaceId, setSpaceId] = useState(existing?.space_id ?? (target.kind === "task-new" ? target.spaceId : undefined) ?? spaces[0]?.id ?? "");
   const [priorities, setPriorities] = useState<Priority[]>(existing?.priorities ?? []);
   const [managePriorities, setManagePriorities] = useState(false);
-  // a new task is always "not started": the status only means something once the task exists
-  const [status, setStatus] = useState<Status>(existing?.status ?? "todo");
   const [due, setDue] = useState<string | null>(existing?.due_date ?? (target.kind === "task-new" ? target.due : undefined) ?? null);
   const [note, setNote] = useState(existing?.note ?? "");
   const [labels, setLabels] = useState<string[]>(existing?.labels ?? []);
@@ -88,7 +86,7 @@ export function TaskSheet({ target }: { target: Target }) {
       labels,
       repeat: due ? repeat : null,
     };
-    if (existing) updateTask(existing.id, { ...values, status });
+    if (existing) updateTask(existing.id, values);
     else createTask(values, draftId);
     closeEditor();
   }
@@ -186,23 +184,6 @@ export function TaskSheet({ target }: { target: Target }) {
           </button>
         </div>
       </Field>
-
-      {existing && (
-        <Field label="סטטוס">
-          <div className="flex gap-1 rounded-xl bg-slate-100 p-1">
-            {(["todo", "doing"] as Status[]).map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => setStatus(s)}
-                className={cn("flex-1 rounded-lg py-1.5 text-sm", status === s ? "bg-white font-semibold shadow-sm" : "text-slate-500")}
-              >
-                {s === "todo" ? "טרם התחיל" : "בביצוע"}
-              </button>
-            ))}
-          </div>
-        </Field>
-      )}
 
       <Field label="תאריך יעד">
         <div className="flex flex-wrap items-center gap-1.5">

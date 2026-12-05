@@ -163,7 +163,6 @@ export function toolDefs(order: PriorityOrder, source: "app" | "grok" = "app") {
                   space: { type: "string", description: "Space name or id. Optional when only one space is selected." },
                   priorities: { type: "array", items: { type: "string" }, description: priorityDesc(order) },
                   due_date: { type: "string", description: "YYYY-MM-DD" },
-                  status: { type: "string", enum: ["todo", "doing"] },
                   note: { type: "string" },
                   labels: { type: "array", items: { type: "string" } },
                   repeat: REPEAT,
@@ -181,7 +180,7 @@ export function toolDefs(order: PriorityOrder, source: "app" | "grok" = "app") {
       function: {
         name: "update_tasks",
         description:
-          "Change every task matching the filter. Use for marking done, changing priorities/status, postponing or moving to another day (set due_date), moving between spaces, renaming. Marking a recurring task done moves it to its next occurrence. More than 3 tasks needs the user's approval, which the system handles.",
+          "Change every task matching the filter. Use for marking done, changing priorities, postponing or moving to another day (set due_date), moving between spaces, renaming. Marking a recurring task done moves it to its next occurrence. More than 3 tasks needs the user's approval, which the system handles.",
         parameters: {
           type: "object",
           properties: {
@@ -190,7 +189,6 @@ export function toolDefs(order: PriorityOrder, source: "app" | "grok" = "app") {
               type: "object",
               properties: {
                 done: { type: "boolean" },
-                status: { type: "string", enum: ["todo", "doing"] },
                 priorities: { type: "array", items: { type: "string" }, description: `REPLACES all the task's priorities (empty list clears them). ${priorityDesc(order)}` },
                 add_priorities: { type: "array", items: { type: "string" }, description: "Adds these priorities and keeps the existing ones." },
                 remove_priorities: { type: "array", items: { type: "string" }, description: "Removes these priorities and keeps the rest." },
@@ -326,7 +324,6 @@ function describePatch(patch: TaskPatch, ctx: AgentCtx): string {
   const parts: string[] = [];
   if (patch.done === true) parts.push("סימון כבוצע");
   if (patch.done === false) parts.push("החזרה לפתוחות");
-  if (patch.status) parts.push(patch.status === "doing" ? "סטטוס בביצוע" : "סטטוס טרם התחיל");
   const nameOf = (id: string) => ctx.order.byId.get(id)?.name ?? id;
   if (patch.priorities) parts.push(patch.priorities.length ? `עדיפויות: ${patch.priorities.map(nameOf).join(", ")}` : "הסרת כל העדיפויות");
   if (patch.add_priorities?.length) parts.push(`הוספת עדיפות ${patch.add_priorities.map(nameOf).join(", ")}`);
@@ -398,7 +395,7 @@ async function plan(name: string, args: Record<string, unknown>, ctx: AgentCtx):
           space_id: space.id,
           title,
           priorities: cleanPriorityRefs(item.priorities ?? item.priority, ctx.order),
-          status: (item.status === "doing" ? "doing" : "todo") as Status,
+          status: "todo" as Status,
           due_date: isDateStr(item.due_date) ? item.due_date : null,
           note: typeof item.note === "string" ? item.note.slice(0, 20_000) : "",
           labels: [

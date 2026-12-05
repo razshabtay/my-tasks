@@ -3,7 +3,7 @@
 import { formatDue } from "@/lib/dates";
 import { NO_PRIORITY_COLOR } from "@/lib/priority";
 import { describeRepeat } from "@/lib/recurrence";
-import { restoreTask, toggleComplete, updateTask, useAppState, usePriorities } from "@/lib/store";
+import { restoreTask, toggleComplete, useAppState, usePriorities } from "@/lib/store";
 import type { Task } from "@/lib/types";
 import { cn, useUI } from "./ui";
 
@@ -22,7 +22,7 @@ export function TaskRow({
 }: {
   task: Task;
   showSpace?: boolean;
-  /** narrow card for the day board: no status button, a priority bar instead of long labels */
+  /** narrow card for the day board: a priority bar instead of long labels */
   compact?: boolean;
   /** compact only: show the due-date pill (the board column already says the day) */
   showDue?: boolean;
@@ -73,7 +73,6 @@ export function TaskRow({
             {showDue && due && !task.done && (
               <span className={cn("rounded-full px-1.5 py-px", TONE[due.tone])}>{due.text}</span>
             )}
-            {task.status === "doing" && <span className="rounded-full bg-amber-100 px-1.5 py-px text-amber-800">בביצוע</span>}
             {task.repeat && (
               <span className="text-indigo-600" title={describeRepeat(task.repeat, task.due_date, today)}>
                 ↻
@@ -145,22 +144,6 @@ export function TaskRow({
           ))}
         </div>
       </button>
-
-      {!task.done && (
-        <button
-          type="button"
-          onClick={() => updateTask(task.id, { status: task.status === "doing" ? "todo" : "doing" })}
-          className={cn(
-            "mt-0.5 shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-medium transition",
-            task.status === "doing"
-              ? "border-amber-300 bg-amber-100 text-amber-800"
-              : "border-slate-200 bg-white text-slate-500",
-          )}
-          title="לחיצה מחליפה בין 'טרם התחיל' ל'בביצוע'"
-        >
-          {task.status === "doing" ? "בביצוע" : "טרם התחיל"}
-        </button>
-      )}
     </div>
   );
 }

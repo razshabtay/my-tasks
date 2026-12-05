@@ -106,16 +106,6 @@ describe("the rest", () => {
     const filters = f({ spaces: ["a"], priorities: ["red"], dates: ["today", "tomorrow"] });
     expect(ids(applyFilters([hit, wrongSpace, wrongPrio, wrongDay], filters, ctx))).toEqual(ids([hit]));
   });
-  it("status", () => {
-    const todo = task({});
-    const doing = task({ status: "doing" });
-    const done = task({ done: true, done_at: 1 });
-    const all = [todo, doing, done];
-    expect(ids(applyFilters(all, f({ status: "open" }), ctx))).toEqual(ids([todo, doing]));
-    expect(ids(applyFilters(all, f({ status: "doing" }), ctx))).toEqual(ids([doing]));
-    expect(ids(applyFilters(all, f({ status: "todo" }), ctx))).toEqual(ids([todo]));
-    expect(ids(applyFilters(all, f({ status: "done" }), ctx))).toEqual(ids([done]));
-  });
   it("repeating, note, photos, labels, text", () => {
     const rep = task({ repeat: { unit: "day", interval: 1 } });
     const note = task({ note: "משהו חשוב" });
@@ -144,10 +134,10 @@ describe("helpers", () => {
   });
   it("normalizeFilters repairs junk", () => {
     expect(normalizeFilters(null)).toEqual(emptyFilters());
-    const out = normalizeFilters({ priorities: ["red", 5, "red"], dates: ["today", "bogus"], status: "nope", from: "tomorrow", repeat: "yes", priorityMode: "all" });
+    const out = normalizeFilters({ priorities: ["red", 5, "red"], dates: ["today", "bogus"], status: "doing", from: "tomorrow", repeat: "yes", priorityMode: "all" });
     expect(out.priorities).toEqual(["red"]);
     expect(out.dates).toEqual(["today"]);
-    expect(out.status).toBe("any");
+    expect("status" in out).toBe(false); // the removed status filter is not carried over from old saved filters
     expect(out.from).toBeNull();
     expect(out.repeat).toBe("yes");
     expect(out.priorityMode).toBe("all");

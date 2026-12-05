@@ -5,14 +5,12 @@ import {
   DATE_LABEL,
   DATE_PRESETS,
   NO_PRIORITY,
-  STATUS_LABEL,
   countActive,
   describeFilters,
   emptyFilters,
   labelsOf,
   normalizeFilters,
   type DatePreset,
-  type StatusFilter,
   type TaskFilters,
 } from "@/lib/filters";
 import { getSetting, setSetting, useAppState, usePriorities } from "@/lib/store";
@@ -251,14 +249,6 @@ export function FilterBar({
                 className="rounded-lg border border-slate-300 px-2 py-1 text-sm"
               />
             </span>
-          </Section>
-
-          <Section title="סטטוס">
-            {(Object.keys(STATUS_LABEL) as StatusFilter[]).map((s) => (
-              <button key={s} type="button" aria-pressed={filters.status === s} onClick={() => set({ status: s })} className={chip(filters.status === s)}>
-                {STATUS_LABEL[s]}
-              </button>
-            ))}
           </Section>
 
           <Section title="עוד">

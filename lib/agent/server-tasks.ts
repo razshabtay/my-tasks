@@ -37,7 +37,6 @@ export interface TaskPatch {
   priorities?: Priority[];
   add_priorities?: Priority[];
   remove_priorities?: Priority[];
-  status?: Status;
   /** null clears the date */
   due_date?: string | null;
   done?: boolean;
@@ -119,7 +118,6 @@ export interface TaskView {
   title: string;
   /** priority names, e.g. ["אדום", "כשבארץ יתעוררו"]; empty = none */
   priorities: string[];
-  status: string;
   done: boolean;
   due_date: string | null;
   repeat: Repeat | null;
@@ -135,7 +133,6 @@ export function toView(t: Task, spaceName: Map<string, string>, order: PriorityO
     space: spaceName.get(t.space_id) ?? "?",
     title: t.title,
     priorities: t.priorities.map((id) => order.byId.get(id)?.name ?? id),
-    status: t.status,
     done: t.done,
     due_date: t.due_date,
     repeat: t.repeat,
@@ -165,7 +162,6 @@ export function cleanPatch(raw: unknown, order: PriorityOrder = makePriorityOrde
   if (o.priorities !== undefined || o.priority !== undefined) out.priorities = cleanPriorityRefs(o.priorities ?? o.priority, order);
   if (Array.isArray(o.add_priorities)) out.add_priorities = cleanPriorityRefs(o.add_priorities, order);
   if (Array.isArray(o.remove_priorities)) out.remove_priorities = cleanPriorityRefs(o.remove_priorities, order);
-  if (o.status === "todo" || o.status === "doing") out.status = o.status;
   if (o.due_date === null) out.due_date = null;
   else if (isDateStr(o.due_date)) out.due_date = o.due_date;
   if (typeof o.done === "boolean") out.done = o.done;
@@ -193,7 +189,6 @@ export async function updateTasks(ids: string[], patch: TaskPatch, today: string
       if (patch.priorities !== undefined) next.priorities = normalizePriorities(patch.priorities);
       if (patch.add_priorities?.length) next.priorities = normalizePriorities([...next.priorities, ...patch.add_priorities]);
       if (patch.remove_priorities?.length) next.priorities = next.priorities.filter((p) => !patch.remove_priorities!.includes(p));
-      if (patch.status !== undefined) next.status = patch.status;
       if (patch.note !== undefined) next.note = patch.note;
       if (patch.labels !== undefined) next.labels = patch.labels;
       if (patch.space_id !== undefined) next.space_id = patch.space_id;
