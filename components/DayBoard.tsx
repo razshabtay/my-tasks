@@ -8,7 +8,6 @@ import {
   closestCenter,
   getFirstCollision,
   pointerWithin,
-  rectIntersection,
   useDroppable,
   useSensor,
   useSensors,
@@ -21,28 +20,15 @@ import {
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useMemo, useState, type ReactNode } from "react";
-import { MANUAL_BASE } from "@/lib/priority";
+import type { Column } from "@/lib/boardColumns";
+import { MANUAL_BASE, isManual } from "@/lib/priority";
 import { followDueChange } from "@/lib/recurrence";
-import { getState, restoreTask, updateTask } from "@/lib/store";
+import { getState, resetManualOrder, restoreTask, updateTask } from "@/lib/store";
 import type { Task } from "@/lib/types";
 import { TaskRow } from "./TaskRow";
 import { cn, useUI } from "./ui";
 
-export interface Column {
-  key: string;
-  title: string;
-  sub?: string;
-  tasks: Task[];
-  tone: "overdue" | "today" | "normal" | "muted";
-  /** due date a task dropped here (or added here) gets; undefined = no date */
-  due?: string;
-  /** tasks can be dropped (and re-ordered) here */
-  drop: boolean;
-  /** show the "+ add task" button */
-  canAdd: boolean;
-  /** show each card's own date pill (the column itself is not a single day) */
-  showDue: boolean;
-}
+export type { Column };
 
 type Order = Record<string, string[]>;
 
@@ -55,11 +41,24 @@ function containerOf(order: Order, id: UniqueIdentifier): string | undefined {
 }
 
 /**
- * The day columns. A card can be dragged inside its day to put it where you want it,
- * or into another day (mouse: drag, touch: press and hold). While dragging, `order`
- * holds the live arrangement; the real tasks are written once, on drop.
+ * The day columns. Inside a day the tasks are ordered by the traffic light on their own; a card can be dragged
+ * inside its day to put it where you want it, or into another day (mouse: drag, touch: press and hold) where it
+ * takes its traffic-light place again. While dragging, `order` holds the live arrangement; the real tasks are
+ * written once, on drop.
  */
-export function DayBoard({ columns, firstSpace }: { columns: Column[]; firstSpace?: string }) {
+export function DayBoard({
+  columns,
+  firstSpace,
+  showSpace = true,
+  single = false,
+}: {
+  columns: Column[];
+  firstSpace?: string;
+  /** show each card's space pill (off inside a space: they are all the same) */
+  showSpace?: boolean;
+  /** one wide column (the "היום" view) */
+  single?: boolean;
+}) {
   const { toast, openEditor } = useUI();
   const [order, setOrder] = useState<Order | null>(null);
   const [active, setActive] = useState<{ task: Task; width?: number; origin: string } | null>(null);
@@ -71,11 +70,11 @@ export function DayBoard({ columns, firstSpace }: { columns: Column[]; firstSpac
   const byId = useMemo(() => new Map(columns.flatMap((c) => c.tasks).map((t) => [t.id, t])), [columns]);
   const dropColumns = useMemo(() => new Set(columns.filter((c) => c.drop).map((c) => c.key)), [columns]);
 
-  // pointer inside a column -> the closest card of that column (or the column itself when it is empty)
+  // pointer inside a column -> the closest card of that column (or the column itself when it is empty).
+  // Only the pointer decides: falling back to "which box overlaps the dragged card" lets a card that just
+  // changed column flip straight back (the layout moved under it), and that ping-pong never settles.
   const collide: CollisionDetection = (args) => {
-    const pointer = pointerWithin(args);
-    const hits = pointer.length ? pointer : rectIntersection(args);
-    let overId = getFirstCollision(hits, "id");
+    let overId = getFirstCollision(pointerWithin(args), "id");
     if (overId != null && order && isColId(overId)) {
       const items = order[String(overId).slice(COL.length)] ?? [];
       if (items.length) {
@@ -151,20 +150,20 @@ export function DayBoard({ columns, firstSpace }: { columns: Column[]; firstSpac
       return;
     }
 
-    list.forEach((taskId, i) => {
-      const sort = MANUAL_BASE + i;
-      if (taskId === id) {
-        updateTask(id, {
-          sort,
-          ...(moved
-            ? { due_date: newDue, ...(before.repeat && newDue ? { repeat: followDueChange(before.repeat, before.due_date, newDue) } : {}) }
-            : {}),
-        });
-      } else {
+    if (moved) {
+      // into another day: it takes its traffic-light place there (sort 0), the hand-placed ones stay as they are
+      updateTask(id, {
+        sort: 0,
+        due_date: newDue,
+        ...(before.repeat && newDue ? { repeat: followDueChange(before.repeat, before.due_date, newDue) } : {}),
+      });
+    } else {
+      list.forEach((taskId, i) => {
+        const sort = MANUAL_BASE + i;
         const t = getState().tasks.find((x) => x.id === taskId && !x.deleted);
         if (t && t.sort !== sort) updateTask(taskId, { sort });
-      }
-    });
+      });
+    }
 
     if (moved) {
       toast(target.key === "undated" ? "הועברה ללא תאריך" : `הועברה ל${target.title}`, {
@@ -178,8 +177,25 @@ export function DayBoard({ columns, firstSpace }: { columns: Column[]; firstSpac
     col: c,
     tasks: order ? (order[c.key] ?? []).map((id) => byId.get(id)).filter((t): t is Task => !!t) : c.tasks,
   }));
+  const handPlaced = columns.flatMap((c) => (c.drop ? c.tasks.filter(isManual).map((t) => t.id) : []));
 
   return (
+    <>
+    {handPlaced.length > 0 && (
+      <div className="mb-3 flex items-center gap-2 text-xs text-slate-500">
+        <span>סידרת {handPlaced.length === 1 ? "משימה אחת" : `${handPlaced.length} משימות`} ידנית.</span>
+        <button
+          type="button"
+          onClick={() => {
+            resetManualOrder(handPlaced);
+            toast("הכול מסודר לפי הרמזור");
+          }}
+          className="rounded-full border border-slate-300 bg-white px-3 py-1 font-medium text-slate-700 hover:bg-slate-50"
+        >
+          🚦 סדר לפי רמזור
+        </button>
+      </div>
+    )}
     <DndContext
       id="day-board"
       sensors={sensors}
@@ -204,6 +220,7 @@ export function DayBoard({ columns, firstSpace }: { columns: Column[]; firstSpac
             col={col}
             count={tasks.length}
             highlight={!!active && active.origin !== col.key && tasks.some((t) => t.id === active.task.id)}
+            single={single}
           >
             <SortableContext
               items={tasks.map((t) => t.id)}
@@ -211,7 +228,7 @@ export function DayBoard({ columns, firstSpace }: { columns: Column[]; firstSpac
               disabled={col.drop ? false : { droppable: true }}
             >
               {tasks.map((t) => (
-                <SortableTask key={t.id} task={t} showDue={col.showDue} />
+                <SortableTask key={t.id} task={t} showDue={col.showDue} showSpace={showSpace} />
               ))}
             </SortableContext>
             {col.canAdd && (
@@ -230,22 +247,36 @@ export function DayBoard({ columns, firstSpace }: { columns: Column[]; firstSpac
       <DragOverlay dropAnimation={null}>
         {active ? (
           <div style={{ width: active.width }} className="rotate-1 opacity-95 shadow-xl [&>div]:shadow-xl">
-            <TaskRow task={active.task} showSpace compact showDue />
+            <TaskRow task={active.task} showSpace={showSpace} compact showDue />
           </div>
         ) : null}
       </DragOverlay>
     </DndContext>
+    </>
   );
 }
 
-function BoardColumn({ col, count, highlight, children }: { col: Column; count: number; highlight: boolean; children: ReactNode }) {
+function BoardColumn({
+  col,
+  count,
+  highlight,
+  single,
+  children,
+}: {
+  col: Column;
+  count: number;
+  highlight: boolean;
+  single: boolean;
+  children: ReactNode;
+}) {
   const { setNodeRef } = useDroppable({ id: `${COL}${col.key}`, disabled: !col.drop });
   return (
     <section
       ref={setNodeRef}
       aria-label={col.title}
       className={cn(
-        "w-[78vw] max-w-[19rem] shrink-0 snap-start rounded-2xl border p-2.5 transition-colors md:w-72",
+        "shrink-0 snap-start rounded-2xl border p-2.5 transition-colors",
+        single ? "w-full max-w-xl" : "w-[78vw] max-w-[19rem] md:w-72",
         col.tone === "today" ? "border-emerald-200 bg-emerald-50/60" : "border-slate-200 bg-slate-50/80",
         highlight && "border-indigo-400 bg-indigo-50 ring-2 ring-indigo-300",
       )}
@@ -267,7 +298,7 @@ function BoardColumn({ col, count, highlight, children }: { col: Column; count: 
   );
 }
 
-function SortableTask({ task, showDue }: { task: Task; showDue: boolean }) {
+function SortableTask({ task, showDue, showSpace }: { task: Task; showDue: boolean; showSpace: boolean }) {
   const { setNodeRef, listeners, transform, transition, isDragging } = useSortable({ id: task.id });
   return (
     <div
@@ -276,7 +307,7 @@ function SortableTask({ task, showDue }: { task: Task; showDue: boolean }) {
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn("select-none [-webkit-touch-callout:none]", isDragging && "opacity-30")}
     >
-      <TaskRow task={task} showSpace compact showDue={showDue} />
+      <TaskRow task={task} showSpace={showSpace} compact showDue={showDue} />
     </div>
   );
 }

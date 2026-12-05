@@ -1,4 +1,5 @@
-export type Priority = "red" | "yellow" | "green" | "blue" | "purple" | "pink" | "none";
+/** Id of a priority definition (lib/priority.ts): a built-in key such as "red", or one the user made. */
+export type Priority = string;
 export type Status = "todo" | "doing";
 
 export type RepeatEnd =
@@ -35,7 +36,10 @@ export interface Task {
   id: string;
   space_id: string;
   title: string;
-  priority: Priority;
+  /** any number of priorities; empty = none. Order of the list does not matter. */
+  priorities: Priority[];
+  /** legacy single priority, kept on the server for older app versions. The client strips it. */
+  priority?: string;
   status: Status;
   done: boolean;
   done_at: number | null;

@@ -1,9 +1,17 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { idbDelete, idbGet, idbGetAll, idbPut, idbPutMany } from "./client-db";
 import { todayStr } from "./dates";
-import { MANUAL_BASE } from "./priority";
+import {
+  MANUAL_BASE,
+  makePriorityOrder,
+  normalizePriorities,
+  resolvePriorities,
+  toSaved,
+  type PriorityDef,
+  type PriorityOrder,
+} from "./priority";
 import { advanceRecurring } from "./recurrence";
 import type { Attachment, Priority, Repeat, Setting, Space, Status, SyncPayload, Task } from "./types";
 
@@ -62,6 +70,13 @@ export function useAppState(): AppState {
 
 /* ---------------------------------------------------------------- helpers */
 
+/** Records saved by an older app version only have the single `priority`; give them the `priorities` list instead. */
+function normalizeTask(t: Task): Task {
+  if (Array.isArray(t.priorities) && t.priority === undefined) return t;
+  const { priority, ...rest } = t;
+  return { ...rest, priorities: normalizePriorities(t.priorities, priority) };
+}
+
 const now = () => Date.now();
 const uid = () => crypto.randomUUID();
 
@@ -116,7 +131,7 @@ async function doInit() {
   setState({
     ready: true,
     spaces,
-    tasks,
+    tasks: tasks.map(normalizeTask),
     attachments,
     settings: Object.fromEntries(settings.map((s) => [s.key, s])),
     sync: {
@@ -268,8 +283,9 @@ async function mergePulled(data: Required<SyncPayload>) {
       ch.spaces.push(s);
     }
   }
-  for (const t of data.tasks) {
-    if (newer(t, tasks.get(t.id))) {
+  for (const raw of data.tasks) {
+    if (newer(raw, tasks.get(raw.id))) {
+      const t = normalizeTask(raw);
       tasks.set(t.id, t);
       ch.tasks.push(t);
     }
@@ -395,7 +411,7 @@ export function deleteSpace(id: string) {
 export interface NewTask {
   space_id: string;
   title: string;
-  priority?: Priority;
+  priorities?: Priority[];
   status?: Status;
   due_date?: string | null;
   note?: string;
@@ -409,7 +425,7 @@ export function createTask(input: NewTask, id?: string): Task {
     id: id ?? uid(),
     space_id: input.space_id,
     title: input.title.trim(),
-    priority: input.priority ?? "none",
+    priorities: normalizePriorities(input.priorities),
     status: input.status ?? "todo",
     done: false,
     done_at: null,
@@ -430,19 +446,33 @@ export function createTask(input: NewTask, id?: string): Task {
 }
 
 export type TaskPatch = Partial<
-  Pick<Task, "space_id" | "title" | "priority" | "status" | "due_date" | "note" | "labels" | "repeat" | "done" | "done_at" | "repeat_count" | "deleted" | "sort">
+  Pick<Task, "space_id" | "title" | "priorities" | "status" | "due_date" | "note" | "labels" | "repeat" | "done" | "done_at" | "repeat_count" | "deleted" | "sort">
 >;
 
 export function updateTask(id: string, patch: TaskPatch): Task | undefined {
   const prev = state.tasks.find((x) => x.id === id);
   if (!prev) return undefined;
-  // a new day means the old hand-placed position no longer applies
-  const leftItsDay = patch.due_date !== undefined && patch.due_date !== prev.due_date && patch.sort === undefined && prev.sort >= MANUAL_BASE;
-  const next: Task = { ...prev, ...patch, ...(leftItsDay ? { sort: 0 } : {}), updated_at: bump(prev.updated_at) };
+  // a new day, or new priorities, mean the old hand-placed position no longer applies: it slots in by priority again
+  const dueChanged = patch.due_date !== undefined && patch.due_date !== prev.due_date;
+  const prioChanged = patch.priorities !== undefined && !samePriorities(patch.priorities, prev.priorities);
+  const resetSort = patch.sort === undefined && prev.sort >= MANUAL_BASE && (dueChanged || prioChanged);
+  const next: Task = { ...prev, ...patch, ...(resetSort ? { sort: 0 } : {}), updated_at: bump(prev.updated_at) };
   setState({ tasks: state.tasks.map((x) => (x.id === id ? next : x)) });
   void idbPut("tasks", next).catch(swallow);
   queue("tasks", id);
   return next;
+}
+
+function samePriorities(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((x) => b.includes(x));
+}
+
+/** Forgets the hand-placed order of these tasks: they go back to the automatic order by priority. */
+export function resetManualOrder(ids: string[]) {
+  for (const id of ids) {
+    const t = state.tasks.find((x) => x.id === id && !x.deleted);
+    if (t && t.sort !== 0) updateTask(id, { sort: 0 });
+  }
 }
 
 /** Puts a task back exactly as it was (undo). */
@@ -556,6 +586,35 @@ export function setSetting(key: string, value: unknown) {
   setState({ settings: { ...state.settings, [key]: next } });
   void idbPut("settings", next).catch(swallow);
   queue("settings", key);
+}
+
+/* ------------------------------------------------------------- priorities */
+
+const PRIORITIES_KEY = "priorities";
+
+/** The priority definitions (built-ins + the user's own) and the ordering rules built on them. */
+export function usePriorities(): PriorityOrder {
+  const saved = useAppState().settings[PRIORITIES_KEY]?.value;
+  return useMemo(() => makePriorityOrder(resolvePriorities(saved)), [saved]);
+}
+
+export function getPriorityOrder(): PriorityOrder {
+  return makePriorityOrder(resolvePriorities(state.settings[PRIORITIES_KEY]?.value));
+}
+
+/** Saves the whole ordered list (synced to every device). */
+export function savePriorities(defs: PriorityDef[]) {
+  setSetting(PRIORITIES_KEY, toSaved(defs));
+}
+
+/** Removes a user-made priority everywhere: from the list and from every task that carried it. */
+export function deletePriority(id: string) {
+  const defs = getPriorityOrder().defs;
+  if (!defs.some((d) => d.id === id && !d.builtin)) return;
+  savePriorities(defs.filter((d) => d.id !== id));
+  for (const t of state.tasks) {
+    if (!t.deleted && t.priorities.includes(id)) updateTask(t.id, { priorities: t.priorities.filter((p) => p !== id) });
+  }
 }
 
 /* -------------------------------------------------------------- selectors */

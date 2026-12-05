@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { addDays } from "@/lib/dates";
-import { PRIORITIES } from "@/lib/priority";
 import { followDueChange } from "@/lib/recurrence";
 import {
   activeSpaces,
@@ -13,11 +12,13 @@ import {
   restoreTask,
   updateTask,
   useAppState,
+  usePriorities,
 } from "@/lib/store";
 import type { Priority, Repeat, Status } from "@/lib/types";
 import { PENDING_TITLE } from "@/lib/voice";
 import { Attachments } from "./Attachments";
 import { Field, Modal } from "./Modal";
+import { PrioritySheet } from "./PrioritySheet";
 import { RepeatPicker } from "./RepeatPicker";
 import { VoiceButton } from "./VoiceButton";
 import { cn, useUI, type EditorTarget } from "./ui";
@@ -29,11 +30,14 @@ export function TaskSheet({ target }: { target: Target }) {
   const { today, closeEditor, toast } = useUI();
   const existing = target.kind === "task-edit" ? app.tasks.find((t) => t.id === target.id && !t.deleted) : undefined;
   const spaces = activeSpaces(app);
+  const order = usePriorities();
 
   const [draftId] = useState(() => existing?.id ?? crypto.randomUUID());
   const [title, setTitle] = useState(existing?.title ?? "");
   const [spaceId, setSpaceId] = useState(existing?.space_id ?? (target.kind === "task-new" ? target.spaceId : undefined) ?? spaces[0]?.id ?? "");
-  const [priority, setPriority] = useState<Priority>(existing?.priority ?? "none");
+  const [priorities, setPriorities] = useState<Priority[]>(existing?.priorities ?? []);
+  const [managePriorities, setManagePriorities] = useState(false);
+  // a new task is always "not started": the status only means something once the task exists
   const [status, setStatus] = useState<Status>(existing?.status ?? "todo");
   const [due, setDue] = useState<string | null>(existing?.due_date ?? (target.kind === "task-new" ? target.due : undefined) ?? null);
   const [note, setNote] = useState(existing?.note ?? "");
@@ -78,16 +82,19 @@ export function TaskSheet({ target }: { target: Target }) {
     const values = {
       space_id: spaceId,
       title: finalTitle,
-      priority,
-      status,
+      priorities,
       due_date: due,
       note,
       labels,
       repeat: due ? repeat : null,
     };
-    if (existing) updateTask(existing.id, values);
+    if (existing) updateTask(existing.id, { ...values, status });
     else createTask(values, draftId);
     closeEditor();
+  }
+
+  function togglePriority(id: string) {
+    setPriorities((cur) => (cur.includes(id) ? cur.filter((p) => p !== id) : [...cur, id]));
   }
 
   function addLabel() {
@@ -103,6 +110,7 @@ export function TaskSheet({ target }: { target: Target }) {
   ];
 
   return (
+    <>
     <Modal title={existing ? "עריכת משימה" : "משימה חדשה"} onClose={cancel}>
       <div className="mb-4 flex items-start gap-2">
         <textarea
@@ -148,41 +156,53 @@ export function TaskSheet({ target }: { target: Target }) {
         </div>
       </Field>
 
-      <Field label="עדיפות">
-        <div className="grid grid-cols-4 gap-1.5">
-          {PRIORITIES.map((p) => (
-            <button
-              key={p.key}
-              type="button"
-              onClick={() => setPriority(p.key)}
-              aria-pressed={priority === p.key}
-              title={p.long}
-              className={cn(
-                "flex flex-col items-center gap-1 rounded-xl border px-1 py-2 text-xs",
-                priority === p.key ? "border-slate-900 bg-slate-50 font-semibold text-slate-900" : "border-slate-200 text-slate-500",
-              )}
-            >
-              <span className="h-5 w-5 rounded-full" style={{ background: p.color }} />
-              <span className="leading-tight">{p.key === "purple" ? "זבנג וגמרנו" : p.key === "pink" ? "כשבארץ יתעוררו" : p.key === "none" ? "בלי" : p.label}</span>
-            </button>
-          ))}
+      <Field label="עדיפויות (אפשר כמה)">
+        <div className="flex flex-wrap gap-1.5">
+          {order.defs.map((p) => {
+            const on = priorities.includes(p.id);
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => togglePriority(p.id)}
+                aria-pressed={on}
+                title={p.long}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm",
+                  on ? "border-slate-900 bg-slate-50 font-semibold text-slate-900" : "border-slate-200 text-slate-500",
+                )}
+              >
+                <span className="h-3.5 w-3.5 rounded-full" style={{ background: p.color }} />
+                {p.name}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setManagePriorities(true)}
+            className="rounded-full border border-dashed border-slate-300 px-3 py-1.5 text-sm text-slate-500"
+          >
+            ＋ ניהול עדיפויות
+          </button>
         </div>
       </Field>
 
-      <Field label="סטטוס">
-        <div className="flex gap-1 rounded-xl bg-slate-100 p-1">
-          {(["todo", "doing"] as Status[]).map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => setStatus(s)}
-              className={cn("flex-1 rounded-lg py-1.5 text-sm", status === s ? "bg-white font-semibold shadow-sm" : "text-slate-500")}
-            >
-              {s === "todo" ? "טרם התחיל" : "בביצוע"}
-            </button>
-          ))}
-        </div>
-      </Field>
+      {existing && (
+        <Field label="סטטוס">
+          <div className="flex gap-1 rounded-xl bg-slate-100 p-1">
+            {(["todo", "doing"] as Status[]).map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setStatus(s)}
+                className={cn("flex-1 rounded-lg py-1.5 text-sm", status === s ? "bg-white font-semibold shadow-sm" : "text-slate-500")}
+              >
+                {s === "todo" ? "טרם התחיל" : "בביצוע"}
+              </button>
+            ))}
+          </div>
+        </Field>
+      )}
 
       <Field label="תאריך יעד">
         <div className="flex flex-wrap items-center gap-1.5">
@@ -297,5 +317,7 @@ export function TaskSheet({ target }: { target: Target }) {
           ))}
       </div>
     </Modal>
+    {managePriorities && <PrioritySheet stacked onClose={() => setManagePriorities(false)} />}
+    </>
   );
 }

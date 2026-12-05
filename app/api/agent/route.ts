@@ -1,6 +1,6 @@
 import { isDateStr, todayStr } from "@/lib/dates";
 import { AgentError, cleanMessages, runAgent } from "@/lib/agent/engine";
-import { loadScopeSpaces } from "@/lib/agent/server-tasks";
+import { loadPriorityOrder, loadScopeSpaces } from "@/lib/agent/server-tasks";
 import { clientIp, rateLimit } from "@/lib/guard";
 
 export const maxDuration = 60;
@@ -29,7 +29,8 @@ export async function POST(req: Request) {
   const tz = typeof body.tz === "string" && body.tz.length < 60 ? body.tz : "Asia/Jerusalem";
 
   try {
-    const out = await runAgent({ messages, ctx: { today, spaces }, tz });
+    const order = await loadPriorityOrder();
+    const out = await runAgent({ messages, ctx: { today, spaces, order }, tz });
     return Response.json(out);
   } catch (e) {
     if (e instanceof AgentError) return Response.json({ error: e.message }, { status: e.status });

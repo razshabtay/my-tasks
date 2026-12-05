@@ -1,4 +1,4 @@
-import { loadScopeSpaces } from "@/lib/agent/server-tasks";
+import { loadPriorityOrder, loadScopeSpaces } from "@/lib/agent/server-tasks";
 import { perform, type Payload } from "@/lib/agent/tools";
 import { query } from "@/lib/db";
 import { checkPin, clientIp, rateLimit } from "@/lib/guard";
@@ -48,8 +48,8 @@ export async function POST(req: Request) {
   if (!claimed.length) return Response.json({ error: "הפעולה כבר טופלה." }, { status: 409 });
 
   try {
-    const spaces = await loadScopeSpaces(stored.spaceIds);
-    const out = await perform(stored.payload, { today: stored.today, spaces });
+    const [spaces, order] = await Promise.all([loadScopeSpaces(stored.spaceIds), loadPriorityOrder()]);
+    const out = await perform(stored.payload, { today: stored.today, spaces, order });
     return Response.json({ message: out.message, changed: out.changed });
   } catch (e) {
     console.error("confirm perform failed", e);

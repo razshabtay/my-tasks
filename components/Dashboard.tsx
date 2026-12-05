@@ -1,20 +1,26 @@
 "use client";
 
-import { useMemo } from "react";
-import { DAY_LONG, addDays, formatShort, weekday } from "@/lib/dates";
-import { compareInDay, compareTasks } from "@/lib/priority";
-import { activeSpaces, getSetting, setSetting, useAppState } from "@/lib/store";
-import { DayBoard, type Column } from "./DayBoard";
+import { useMemo, useState } from "react";
+import { buildColumns, todayColumn } from "@/lib/boardColumns";
+import { activeSpaces, getSetting, setSetting, useAppState, usePriorities } from "@/lib/store";
+import { DayBoard } from "./DayBoard";
+import { NoteEditor } from "./NoteEditor";
+import { TaskList } from "./TaskList";
 import { cn, useUI } from "./ui";
 
 const SETTING = "dashboardSpaces";
 const DAYS_SETTING = "dashboardDays";
+const NOTE_SETTING = "dashboardNote";
 const DAY_OPTIONS = [7, 10] as const;
+
+type View = "board" | "today" | "all" | "note";
 
 export function Dashboard() {
   const app = useAppState();
+  const order = usePriorities();
   const { today, openEditor } = useUI();
   const spaces = activeSpaces(app);
+  const [view, setView] = useState<View>("board");
   const saved = getSetting<string[] | null>(SETTING, null);
   const savedDays = getSetting<number>(DAYS_SETTING, 7);
   const days = (DAY_OPTIONS as readonly number[]).includes(savedDays) ? savedDays : 7;
@@ -24,45 +30,11 @@ export function Dashboard() {
     [saved, spaces],
   );
 
-  const open = useMemo(
-    () => app.tasks.filter((t) => !t.deleted && !t.done && selected.has(t.space_id)).sort(compareTasks),
-    [app.tasks, selected],
-  );
-  const overdue = open.filter((t) => t.due_date && t.due_date < today).length;
+  const open = useMemo(() => app.tasks.filter((t) => !t.deleted && !t.done && selected.has(t.space_id)), [app.tasks, selected]);
   const dueToday = open.filter((t) => t.due_date === today).length;
 
-  const columns = useMemo<Column[]>(() => {
-    const lastDay = addDays(today, days - 1);
-    const cols: Column[] = [];
-    const late = open.filter((t) => t.due_date !== null && t.due_date < today);
-    if (late.length) {
-      cols.push({ key: "overdue", title: "באיחור", tasks: late, tone: "overdue", drop: false, canAdd: false, showDue: true });
-    }
-    for (let i = 0; i < days; i++) {
-      const date = addDays(today, i);
-      const wd = DAY_LONG[weekday(date)];
-      cols.push({
-        key: date,
-        title: i === 0 ? "היום" : i === 1 ? "מחר" : `יום ${wd}`,
-        sub: i < 2 ? `${wd} · ${formatShort(date, today)}` : formatShort(date, today),
-        tasks: open.filter((t) => t.due_date === date).sort(compareInDay),
-        tone: i === 0 ? "today" : "normal",
-        due: date,
-        drop: true,
-        canAdd: true,
-        showDue: false,
-      });
-    }
-    const later = open.filter((t) => t.due_date !== null && t.due_date > lastDay);
-    if (later.length) {
-      cols.push({ key: "later", title: "מאוחר יותר", tasks: later, tone: "muted", drop: false, canAdd: false, showDue: true });
-    }
-    const undated = open.filter((t) => t.due_date === null).sort(compareInDay);
-    if (undated.length) {
-      cols.push({ key: "undated", title: "ללא תאריך", tasks: undated, tone: "muted", drop: true, canAdd: true, showDue: false });
-    }
-    return cols;
-  }, [open, today, days]);
+  const columns = useMemo(() => buildColumns(open, today, days, order), [open, today, days, order]);
+  const todayCols = useMemo(() => [todayColumn(open, today, order)], [open, today, order]);
 
   const firstSpace = [...selected][0];
 
@@ -72,6 +44,9 @@ export function Dashboard() {
     else next.add(id);
     setSetting(SETTING, [...next]);
   }
+
+  // pressing the active button again goes back to the days board
+  const pick = (v: Exclude<View, "board">) => setView((cur) => (cur === v ? "board" : v));
 
   return (
     <div>
@@ -110,50 +85,79 @@ export function Dashboard() {
           })}
         </div>
 
-        <div className="mb-5 grid grid-cols-3 gap-2 text-center">
-          <Stat label="באיחור" value={overdue} tone="text-red-600" />
-          <Stat label="להיום" value={dueToday} tone="text-emerald-700" />
-          <Stat label="פתוחות" value={open.length} tone="text-slate-900" />
+        <div className="mb-5 grid grid-cols-3 gap-2 text-center" role="group" aria-label="תצוגות">
+          <ViewButton active={view === "today"} onClick={() => pick("today")} label="היום" count={dueToday} tone="text-emerald-700" />
+          <ViewButton active={view === "all"} onClick={() => pick("all")} label="כל המשימות" count={open.length} tone="text-slate-900" />
+          <ViewButton active={view === "note"} onClick={() => pick("note")} label="פתק" icon="📝" tone="text-amber-600" />
         </div>
       </div>
 
-      <div className="mb-3 flex items-center gap-3">
-        <h2 className="text-sm font-semibold text-slate-700">הימים הקרובים</h2>
-        <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs" role="group" aria-label="כמה ימים להציג">
-          {DAY_OPTIONS.map((n) => (
-            <button
-              key={n}
-              type="button"
-              onClick={() => setSetting(DAYS_SETTING, n)}
-              aria-pressed={days === n}
-              className={cn(
-                "rounded-md px-3 py-1 font-medium transition",
-                days === n ? "bg-slate-900 text-white" : "text-slate-500",
-              )}
-            >
-              {n} ימים
-            </button>
-          ))}
-        </div>
-        <span className="hidden text-xs text-slate-400 sm:inline">אפשר לגרור משימה ליום אחר</span>
-      </div>
-
-      {selected.size === 0 ? (
+      {view === "note" ? (
+        <NoteEditor initial={getSetting<string>(NOTE_SETTING, "")} onSave={(text) => setSetting(NOTE_SETTING, text)} />
+      ) : selected.size === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-slate-500">
           בחר לפחות מרחב אחד כדי לראות משימות.
         </div>
+      ) : view === "all" ? (
+        <TaskList tasks={open} showSpace empty="אין משימות פתוחות." />
+      ) : view === "today" ? (
+        <DayBoard columns={todayCols} firstSpace={firstSpace} single />
       ) : (
-        <DayBoard columns={columns} firstSpace={firstSpace} />
+        <>
+          <div className="mb-3 flex items-center gap-3">
+            <h2 className="text-sm font-semibold text-slate-700">הימים הקרובים</h2>
+            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs" role="group" aria-label="כמה ימים להציג">
+              {DAY_OPTIONS.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setSetting(DAYS_SETTING, n)}
+                  aria-pressed={days === n}
+                  className={cn(
+                    "rounded-md px-3 py-1 font-medium transition",
+                    days === n ? "bg-slate-900 text-white" : "text-slate-500",
+                  )}
+                >
+                  {n} ימים
+                </button>
+              ))}
+            </div>
+            <span className="hidden text-xs text-slate-400 sm:inline">אפשר לגרור משימה ליום אחר</span>
+          </div>
+          <DayBoard columns={columns} firstSpace={firstSpace} />
+        </>
       )}
     </div>
   );
 }
 
-function Stat({ label, value, tone }: { label: string; value: number; tone: string }) {
+function ViewButton({
+  active,
+  onClick,
+  label,
+  count,
+  icon,
+  tone,
+}: {
+  active: boolean;
+  onClick: () => void;
+  label: string;
+  count?: number;
+  icon?: string;
+  tone: string;
+}) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white py-3">
-      <div className={cn("text-2xl font-bold", tone)}>{value}</div>
-      <div className="text-xs text-slate-500">{label}</div>
-    </div>
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn(
+        "rounded-xl border py-3 transition active:scale-[0.98]",
+        active ? "border-slate-900 bg-slate-900 text-white shadow-md" : "border-slate-200 bg-white hover:border-slate-300",
+      )}
+    >
+      <div className={cn("text-2xl font-bold", active ? "text-white" : tone)}>{count ?? icon}</div>
+      <div className={cn("text-xs", active ? "text-white/80" : "text-slate-500")}>{label}</div>
+    </button>
   );
 }

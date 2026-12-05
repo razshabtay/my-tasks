@@ -1,9 +1,9 @@
 "use client";
 
 import { formatDue } from "@/lib/dates";
-import { priorityDef } from "@/lib/priority";
+import { NO_PRIORITY_COLOR } from "@/lib/priority";
 import { describeRepeat } from "@/lib/recurrence";
-import { restoreTask, toggleComplete, updateTask, useAppState } from "@/lib/store";
+import { restoreTask, toggleComplete, updateTask, useAppState, usePriorities } from "@/lib/store";
 import type { Task } from "@/lib/types";
 import { cn, useUI } from "./ui";
 
@@ -29,7 +29,10 @@ export function TaskRow({
 }) {
   const { today, toast, openEditor } = useUI();
   const app = useAppState();
-  const pr = priorityDef(task.priority);
+  const order = usePriorities();
+  // the ring has the colour of the priority that decides where the task sorts; every priority gets its own dot / bar
+  const ringColor = order.effective(task.priorities)?.color ?? NO_PRIORITY_COLOR;
+  const prios = task.priorities.flatMap((id) => order.byId.get(id) ?? []);
   const space = showSpace ? app.spaces.find((s) => s.id === task.space_id) : undefined;
   const photos = app.attachments.filter((a) => a.task_id === task.id && !a.deleted).length;
 
@@ -56,7 +59,7 @@ export function TaskRow({
           aria-label="סמן כבוצע"
           title="סמן כבוצע"
           className="mt-0.5 h-5 w-5 shrink-0 rounded-full border-2 transition active:scale-90"
-          style={{ borderColor: pr.color }}
+          style={{ borderColor: ringColor }}
         />
         <button type="button" onClick={() => openEditor({ kind: "task-edit", id: task.id })} className="min-w-0 flex-1 text-start">
           <div className="break-words text-[14px] leading-snug text-slate-900">{task.title}</div>
@@ -78,7 +81,11 @@ export function TaskRow({
             )}
             {task.note && <span className="text-slate-400">≡</span>}
             {photos > 0 && <span>📎 {photos}</span>}
-            <span className="ms-auto h-1 w-5 shrink-0 rounded-full" style={{ background: pr.color }} aria-hidden />
+            <span className="ms-auto flex shrink-0 items-center gap-0.5" aria-hidden>
+              {(prios.length ? prios.map((d) => d.color) : [NO_PRIORITY_COLOR]).map((c, i) => (
+                <span key={i} className="h-1 w-4 rounded-full" style={{ background: c }} />
+              ))}
+            </span>
           </div>
         </button>
       </div>
@@ -99,7 +106,7 @@ export function TaskRow({
         title={task.done ? "לחיצה נוספת מוחקת את המשימה" : "סמן כבוצע"}
         className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 transition active:scale-90"
         style={{
-          borderColor: task.done ? "#cbd5e1" : pr.color,
+          borderColor: task.done ? "#cbd5e1" : ringColor,
           background: task.done ? "#cbd5e1" : "transparent",
         }}
       >
@@ -127,6 +134,8 @@ export function TaskRow({
               ↻ {describeRepeat(task.repeat, task.due_date, today)}
             </span>
           )}
+          {prios.length > 1 &&
+            prios.map((d) => <span key={d.id} className="h-2.5 w-2.5 rounded-full" style={{ background: d.color }} title={d.name} />)}
           {photos > 0 && <span className="text-slate-500">📎 {photos}</span>}
           {task.note && !task.done && <span className="text-slate-400">≡</span>}
           {task.labels.map((l) => (

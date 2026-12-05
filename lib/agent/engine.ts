@@ -1,5 +1,5 @@
 import { DAY_LONG, weekday } from "../dates";
-import { runTool, toolDefs, type AgentCtx, type PendingInfo } from "./tools";
+import { priorityLegend, runTool, toolDefs, type AgentCtx, type PendingInfo } from "./tools";
 
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 const DEFAULT_MODEL = "openai/gpt-6-luna";
@@ -42,7 +42,9 @@ ${spaces}
 כללים:
 - לפני שאתה משנה או מוחק משהו, בדוק מה קיים עם read_tasks. אל תמציא משימות ואל תנחש מזהים.
 - תאריכים בכלים הם תמיד YYYY-MM-DD. חשב "מחר", "ביום שלישי", "בעוד שבוע", "עד סוף החודש" ביחס להיום שלמעלה.
-- עדיפויות: ${"red=ראשונה, yellow=שנייה, green=שלישית, blue=רביעית, purple=זבנג וגמרנו, pink=כשבארץ יתעוררו, none=ללא"}. בקשה לדברים "הכי חשובים" פירושה לפי הסדר הזה, ובתוכו לפי תאריך.
+- לכל משימה יכולות להיות כמה עדיפויות במקביל (למשל אדום וגם כשיתעוררו), או אף אחת. העדיפויות הקיימות: ${priorityLegend(ctx.order)}.
+- הסדר: זבנג וגמרנו (סגול) תמיד ראשון, גם אם יש למשימה עדיפות נוספת. אחריו הרמזור: אדום, צהוב, ירוק, כחול. "כשבארץ יתעוררו" (ורוד) גובר על שאר הצבעים באותה משימה, ולכן משימה אדומה וגם ורודה נחשבת ורודה ויורדת לסוף הרמזור. בקשה לדברים "הכי חשובים" פירושה לפי הסדר הזה, ובתוכו לפי תאריך.
+- לשינוי עדיפויות השתמש ב-add_priorities או ב-remove_priorities כדי לא לדרוס עדיפויות אחרות. השתמש ב-priorities רק כשהמשתמש רוצה להחליף את כולן.
 - כשמוסיפים משימה ויש כמה מרחבים נבחרים והמשתמש לא אמר לאיזה, שאל שאלה קצרה אחת. אם נבחר מרחב אחד, השתמש בו.
 - בקשה מדיבור חופשי ("תוסיף לבית לקנות חלב ולהתקשר לסבתא מחר") היא כמה משימות: פרק אותה והוסף כל אחת.
 - משימה חוזרת שמסמנים כבוצעה עוברת אוטומטית למועד הבא שלה, ולא נסגרת.
@@ -70,7 +72,7 @@ export async function runAgent(input: { messages: ChatMsg[]; ctx: AgentCtx; tz: 
   if (!apiKey) throw new AgentError("חסר מפתח OPENROUTER_API_KEY בהגדרות השרת.", 503);
   const model = process.env.OPENROUTER_MODEL?.trim() || DEFAULT_MODEL;
   const allowDataCollection = process.env.OPENROUTER_DATA_COLLECTION === "allow";
-  const tools = toolDefs();
+  const tools = toolDefs(input.ctx.order);
   const started = Date.now();
 
   const convo: Record<string, unknown>[] = [{ role: "system", content: systemPrompt(input.ctx, input.tz) }, ...input.messages];

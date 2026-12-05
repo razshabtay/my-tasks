@@ -7,14 +7,45 @@ import { processVoiceQueue } from "@/lib/voice";
 import { AgentChat } from "./AgentChat";
 import { Dashboard } from "./Dashboard";
 import { Chips, Sidebar } from "./Nav";
+import { PrioritySheet } from "./PrioritySheet";
 import { SpaceSheet } from "./SpaceSheet";
 import { SpaceView } from "./SpaceView";
 import { SyncBadge } from "./SyncBadge";
 import { TaskSheet } from "./TaskSheet";
 import { UIContext, type EditorTarget, type ToastItem, type UIApi } from "./ui";
 
+const PIN_KEY = "sidebar-pinned";
+
+/** The pushpin: filled = the side panel is pinned open, outline = it is hidden and this is the tab to bring it back. */
+function PinIcon({ pinned }: { pinned: boolean }) {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill={pinned ? "currentColor" : "none"}
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={pinned ? "" : "-rotate-45"}
+      aria-hidden
+    >
+      <path d="M12 17v5" />
+      <path d="M9 3h6l-1 6 3 3v2H7v-2l3-3z" />
+    </svg>
+  );
+}
+
 export function AppShell() {
   const app = useAppState();
+  const [pinned, setPinned] = useState(() => {
+    try {
+      return typeof window === "undefined" || localStorage.getItem(PIN_KEY) !== "0";
+    } catch {
+      return true;
+    }
+  });
   const route = parseHash(useHash());
   const today = useToday();
   const [editor, setEditor] = useState<EditorTarget | null>(null);
@@ -49,6 +80,15 @@ export function AppShell() {
     [today, toast],
   );
 
+  function setPin(next: boolean) {
+    setPinned(next);
+    try {
+      localStorage.setItem(PIN_KEY, next ? "1" : "0");
+    } catch {
+      /* private mode: the choice just doesn't stick */
+    }
+  }
+
   const title =
     route.name === "space" ? (app.spaces.find((s) => s.id === route.id && !s.deleted)?.name ?? "מרחב") : "דשבורד";
 
@@ -76,16 +116,38 @@ export function AppShell() {
   return (
     <UIContext.Provider value={api}>
       <div className="min-h-dvh md:flex">
-        <aside className="hidden md:sticky md:top-0 md:flex md:h-dvh md:w-64 md:shrink-0 md:flex-col md:border-e md:border-slate-200 md:bg-white md:p-4">
-          <div className="mb-2 flex items-center gap-2 px-2 text-lg font-bold text-slate-900">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-600 to-teal-600 text-white">✓</span>
-            המשימות שלי
-          </div>
-          <SyncBadge className="mb-3 self-start" />
-          <div className="min-h-0 flex-1 overflow-y-auto pb-20">
-            <Sidebar route={route} />
-          </div>
-        </aside>
+        {pinned ? (
+          <aside className="hidden md:sticky md:top-0 md:flex md:h-dvh md:w-64 md:shrink-0 md:flex-col md:border-e md:border-slate-200 md:bg-white md:p-4">
+            <div className="mb-2 flex items-center gap-2 px-2 text-lg font-bold text-slate-900">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-600 to-teal-600 text-white">✓</span>
+              <span className="flex-1">המשימות שלי</span>
+              <button
+                type="button"
+                onClick={() => setPin(false)}
+                aria-pressed
+                aria-label="הסתר את הצד (משחרר את הסיכה)"
+                title="נעוץ: הצד תמיד פתוח. לחיצה מסתירה אותו וחוסכת מקום"
+                className="rounded-lg p-1.5 text-slate-700 hover:bg-slate-100"
+              >
+                <PinIcon pinned />
+              </button>
+            </div>
+            <SyncBadge className="mb-3 self-start" />
+            <div className="min-h-0 flex-1 overflow-y-auto pb-20">
+              <Sidebar route={route} />
+            </div>
+          </aside>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setPin(true)}
+            aria-label="פתח את הצד ונעץ אותו"
+            title="הצד מוסתר. לחיצה פותחת אותו ונועצת"
+            className="hidden text-slate-400 hover:bg-slate-100 hover:text-slate-700 md:sticky md:top-0 md:flex md:h-dvh md:w-9 md:shrink-0 md:items-start md:justify-center md:border-e md:border-slate-200 md:bg-white md:pt-4"
+          >
+            <PinIcon pinned={false} />
+          </button>
+        )}
 
         <div className="min-w-0 flex-1">
           <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur md:hidden">
@@ -99,7 +161,7 @@ export function AppShell() {
             <Chips route={route} />
           </header>
 
-          <main className={`mx-auto px-4 py-5 pb-32 md:px-8 md:py-8 ${route.name === "space" ? "max-w-3xl" : "max-w-none"}`}>
+          <main className="px-4 py-5 pb-32 md:px-8 md:py-8">
             {route.name === "space" ? <SpaceView key={route.id} spaceId={route.id} /> : <Dashboard />}
           </main>
         </div>
@@ -124,6 +186,7 @@ export function AppShell() {
       {editor && (editor.kind === "space-new" || editor.kind === "space-edit") && (
         <SpaceSheet key={editor.kind === "space-edit" ? editor.id : "new"} target={editor} />
       )}
+      {editor?.kind === "priorities" && <PrioritySheet onClose={() => setEditor(null)} />}
 
       <div className="pointer-events-none fixed inset-x-0 bottom-24 z-[80] flex flex-col items-center gap-2 px-4 md:bottom-6">
         {toasts.map((t) => (

@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { isDateStr } from "../dates";
 import { query } from "../db";
-import { PRIORITIES, isPriority, priorityDef } from "../priority";
+import type { PriorityOrder } from "../priority";
 import { normalizeRepeat } from "../recurrence";
-import type { Priority, Space, Status } from "../types";
+import type { Space, Status } from "../types";
 import { delegateToGrok, gmailConnected, grokConfigured, isEmail, sendGmail } from "./external";
 import {
   cleanPatch,
+  cleanPriorityRefs,
   deleteTasks,
   insertTasks,
   loadTasks,
@@ -25,6 +26,8 @@ export interface AgentCtx {
   today: string;
   /** spaces the user selected — the hard limit of what the agent may touch */
   spaces: Space[];
+  /** the user's priority definitions and the ordering rules built on them */
+  order: PriorityOrder;
 }
 
 export type Payload =
@@ -58,7 +61,12 @@ export type Outcome =
 
 /* ---------------------------------------------------------- tool schemas */
 
-const FILTER = {
+/** One line per priority for the model: id, name, meaning. */
+export function priorityLegend(order: PriorityOrder): string {
+  return order.defs.map((d) => `${d.id} = ${d.name}${d.builtin && d.long !== d.name ? ` (${d.long})` : ""}`).join("; ");
+}
+
+const FILTER = (order: PriorityOrder) => ({
   type: "object",
   description:
     "Which tasks. All fields optional and combined with AND. The server already limits everything to the spaces the user selected.",
@@ -66,7 +74,16 @@ const FILTER = {
     ids: { type: "array", items: { type: "string" }, description: "Exact task ids (from read_tasks)." },
     space_ids: { type: "array", items: { type: "string" }, description: "Narrow to some of the selected spaces (space ids)." },
     status: { type: "string", enum: ["open", "done", "all"], description: "Default open." },
-    priority: { type: "array", items: { type: "string", enum: PRIORITIES.map((p) => p.key) } },
+    priorities: {
+      type: "array",
+      items: { type: "string" },
+      description: `Tasks that have AT LEAST ONE of these priorities (id or name), or "none" for tasks without any. Known: ${priorityLegend(order)}.`,
+    },
+    priorities_all: {
+      type: "array",
+      items: { type: "string" },
+      description: "Tasks that have ALL of these priorities (id or name).",
+    },
     due_before: { type: "string", description: "YYYY-MM-DD, tasks due strictly before this date." },
     due_after: { type: "string", description: "YYYY-MM-DD, tasks due strictly after this date." },
     due_on: { type: "string", description: "YYYY-MM-DD, tasks due exactly on this date." },
@@ -77,7 +94,7 @@ const FILTER = {
     label: { type: "string" },
   },
   additionalProperties: false,
-};
+});
 
 const REPEAT = {
   type: "object",
@@ -102,10 +119,11 @@ const REPEAT = {
   required: ["unit"],
 };
 
-const PRIORITY_DESC =
-  "red = first priority, yellow = second, green = third, blue = fourth, purple = 'זבנג וגמרנו' (quick win), pink = 'כשבארץ יתעוררו' (waiting on others / someday), none = no priority.";
+const priorityDesc = (order: PriorityOrder) =>
+  `A task can have any number of priorities, e.g. red together with pink. Use ids or names. Known: ${priorityLegend(order)}. Ordering: purple always first; then red, yellow, green, blue; pink ('כשבארץ יתעוררו') beats any other colour on the same task and sits after the traffic light.`;
 
-export function toolDefs() {
+export function toolDefs(order: PriorityOrder) {
+  const FILTER_SCHEMA = FILTER(order);
   const defs: unknown[] = [
     {
       type: "function",
@@ -114,7 +132,7 @@ export function toolDefs() {
         description: "List tasks (with their ids) matching a filter, most important first. Use it to look before you change anything.",
         parameters: {
           type: "object",
-          properties: { filter: FILTER, limit: { type: "integer", description: "Max tasks to return, default 50, max 100." } },
+          properties: { filter: FILTER_SCHEMA, limit: { type: "integer", description: "Max tasks to return, default 50, max 100." } },
         },
       },
     },
@@ -133,7 +151,7 @@ export function toolDefs() {
                 properties: {
                   title: { type: "string" },
                   space: { type: "string", description: "Space name or id. Optional when only one space is selected." },
-                  priority: { type: "string", enum: PRIORITIES.map((p) => p.key), description: PRIORITY_DESC },
+                  priorities: { type: "array", items: { type: "string" }, description: priorityDesc(order) },
                   due_date: { type: "string", description: "YYYY-MM-DD" },
                   status: { type: "string", enum: ["todo", "doing"] },
                   note: { type: "string" },
@@ -153,17 +171,19 @@ export function toolDefs() {
       function: {
         name: "update_tasks",
         description:
-          "Change every task matching the filter. Use for marking done, changing priority/status, postponing (set due_date), moving between spaces, renaming. Marking a recurring task done moves it to its next occurrence. More than 3 tasks needs the user's approval, which the system handles.",
+          "Change every task matching the filter. Use for marking done, changing priorities/status, postponing or moving to another day (set due_date), moving between spaces, renaming. Marking a recurring task done moves it to its next occurrence. More than 3 tasks needs the user's approval, which the system handles.",
         parameters: {
           type: "object",
           properties: {
-            filter: FILTER,
+            filter: FILTER_SCHEMA,
             patch: {
               type: "object",
               properties: {
                 done: { type: "boolean" },
                 status: { type: "string", enum: ["todo", "doing"] },
-                priority: { type: "string", enum: PRIORITIES.map((p) => p.key) },
+                priorities: { type: "array", items: { type: "string" }, description: `REPLACES all the task's priorities (empty list clears them). ${priorityDesc(order)}` },
+                add_priorities: { type: "array", items: { type: "string" }, description: "Adds these priorities and keeps the existing ones." },
+                remove_priorities: { type: "array", items: { type: "string" }, description: "Removes these priorities and keeps the rest." },
                 due_date: { type: ["string", "null"], description: "YYYY-MM-DD, or null to clear." },
                 title: { type: "string" },
                 note: { type: "string" },
@@ -182,7 +202,7 @@ export function toolDefs() {
       function: {
         name: "delete_tasks",
         description: "Permanently delete every task matching the filter. Always needs the user's approval, which the system handles.",
-        parameters: { type: "object", properties: { filter: FILTER }, required: ["filter"] },
+        parameters: { type: "object", properties: { filter: FILTER_SCHEMA }, required: ["filter"] },
       },
     },
     {
@@ -191,7 +211,7 @@ export function toolDefs() {
         name: "summarize_tasks",
         description:
           "Statistics for the selected spaces: totals, overdue, due today/this week, counts per priority and space, the most important tasks. Use it for questions about what matters most.",
-        parameters: { type: "object", properties: { filter: FILTER } },
+        parameters: { type: "object", properties: { filter: FILTER_SCHEMA } },
       },
     },
   ];
@@ -228,13 +248,24 @@ export function toolDefs() {
 
 /* ------------------------------------------------------------- planning */
 
-function cleanFilter(raw: unknown): TaskFilter {
+function cleanFilter(raw: unknown, order: PriorityOrder): TaskFilter {
   const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const f: TaskFilter = {};
   if (Array.isArray(o.ids)) f.ids = o.ids.filter((x): x is string => typeof x === "string").slice(0, 500);
   if (Array.isArray(o.space_ids)) f.space_ids = o.space_ids.filter((x): x is string => typeof x === "string");
   if (o.status === "open" || o.status === "done" || o.status === "all") f.status = o.status;
-  if (Array.isArray(o.priority)) f.priority = o.priority.filter(isPriority);
+  // `priority` (an array) is the old spelling of `priorities`; "none" = tasks without any priority
+  const anyOf = o.priorities ?? o.priority;
+  if (Array.isArray(anyOf)) {
+    const wantsNone = anyOf.some((x) => typeof x === "string" && ["none", "ללא", "בלי"].includes(x.trim().toLowerCase()));
+    const ids = cleanPriorityRefs(anyOf, order);
+    if (wantsNone) ids.push("none");
+    if (ids.length) f.priorities = ids;
+  }
+  if (Array.isArray(o.priorities_all)) {
+    const ids = cleanPriorityRefs(o.priorities_all, order);
+    if (ids.length) f.priorities_all = ids;
+  }
   for (const k of ["due_before", "due_after", "due_on"] as const) if (isDateStr(o[k])) f[k] = o[k] as string;
   if (typeof o.overdue === "boolean") f.overdue = o.overdue;
   if (typeof o.has_due === "boolean") f.has_due = o.has_due;
@@ -265,7 +296,10 @@ function describePatch(patch: TaskPatch, ctx: AgentCtx): string {
   if (patch.done === true) parts.push("סימון כבוצע");
   if (patch.done === false) parts.push("החזרה לפתוחות");
   if (patch.status) parts.push(patch.status === "doing" ? "סטטוס בביצוע" : "סטטוס טרם התחיל");
-  if (patch.priority) parts.push(`עדיפות ${priorityDef(patch.priority).label}`);
+  const nameOf = (id: string) => ctx.order.byId.get(id)?.name ?? id;
+  if (patch.priorities) parts.push(patch.priorities.length ? `עדיפויות: ${patch.priorities.map(nameOf).join(", ")}` : "הסרת כל העדיפויות");
+  if (patch.add_priorities?.length) parts.push(`הוספת עדיפות ${patch.add_priorities.map(nameOf).join(", ")}`);
+  if (patch.remove_priorities?.length) parts.push(`הסרת עדיפות ${patch.remove_priorities.map(nameOf).join(", ")}`);
   if (patch.due_date === null) parts.push("הסרת תאריך יעד");
   else if (patch.due_date) parts.push(`תאריך יעד ${patch.due_date}`);
   if (patch.space_id) parts.push(`העברה ל${ctx.spaces.find((s) => s.id === patch.space_id)?.name ?? "מרחב אחר"}`);
@@ -285,13 +319,13 @@ async function plan(name: string, args: Record<string, unknown>, ctx: AgentCtx):
   switch (name) {
     case "read_tasks": {
       const limit = Math.min(100, Math.max(1, Math.floor(Number(args.limit)) || 50));
-      const all = await loadTasks(spaceIds, cleanFilter(args.filter), ctx.today, 2000);
-      return { result: { total_matching: all.length, shown: Math.min(all.length, limit), tasks: all.slice(0, limit).map((t) => toView(t, spaceNames)) } };
+      const all = await loadTasks(spaceIds, cleanFilter(args.filter, ctx.order), ctx.today, 2000, ctx.order);
+      return { result: { total_matching: all.length, shown: Math.min(all.length, limit), tasks: all.slice(0, limit).map((t) => toView(t, spaceNames, ctx.order)) } };
     }
     case "summarize_tasks": {
-      const f = cleanFilter(args.filter);
-      const all = await loadTasks(spaceIds, { ...f, status: "open" }, ctx.today, 2000);
-      return { result: { scope: ctx.spaces.map((s) => s.name), today: ctx.today, ...summarize(all, ctx.spaces, ctx.today) } };
+      const f = cleanFilter(args.filter, ctx.order);
+      const all = await loadTasks(spaceIds, { ...f, status: "open" }, ctx.today, 2000, ctx.order);
+      return { result: { scope: ctx.spaces.map((s) => s.name), today: ctx.today, ...summarize(all, ctx.spaces, ctx.today, ctx.order) } };
     }
     case "add_tasks": {
       const raw = Array.isArray(args.tasks) ? args.tasks.slice(0, 50) : [];
@@ -306,7 +340,7 @@ async function plan(name: string, args: Record<string, unknown>, ctx: AgentCtx):
         tasks.push({
           space_id: space.id,
           title,
-          priority: (isPriority(item.priority) ? item.priority : "none") as Priority,
+          priorities: cleanPriorityRefs(item.priorities ?? item.priority, ctx.order),
           status: (item.status === "doing" ? "doing" : "todo") as Status,
           due_date: isDateStr(item.due_date) ? item.due_date : null,
           note: typeof item.note === "string" ? item.note.slice(0, 20_000) : "",
@@ -324,7 +358,7 @@ async function plan(name: string, args: Record<string, unknown>, ctx: AgentCtx):
       };
     }
     case "update_tasks": {
-      const patch = cleanPatch(args.patch);
+      const patch = cleanPatch(args.patch, ctx.order);
       const rawPatch = (args.patch && typeof args.patch === "object" ? args.patch : {}) as Record<string, unknown>;
       if (typeof rawPatch.space === "string") {
         const s = resolveSpace(rawPatch.space, ctx);
@@ -334,9 +368,9 @@ async function plan(name: string, args: Record<string, unknown>, ctx: AgentCtx):
         return { error: "המרחב המבוקש מחוץ להיקף שנבחר" };
       }
       if (!Object.keys(patch).length) return { error: "לא צוין מה לשנות" };
-      const filter = cleanFilter(args.filter);
+      const filter = cleanFilter(args.filter, ctx.order);
       if (!filter.status && patch.done === false) filter.status = "done";
-      const tasks = await loadTasks(spaceIds, filter, ctx.today, 2000);
+      const tasks = await loadTasks(spaceIds, filter, ctx.today, 2000, ctx.order);
       if (!tasks.length) return { result: { updated: 0, note: "לא נמצאו משימות מתאימות" } };
       return {
         payload: { tool: "update_tasks", ids: tasks.map((t) => t.id), patch },
@@ -348,10 +382,10 @@ async function plan(name: string, args: Record<string, unknown>, ctx: AgentCtx):
       };
     }
     case "delete_tasks": {
-      const filter = cleanFilter(args.filter);
+      const filter = cleanFilter(args.filter, ctx.order);
       if (!Object.keys(filter).length) return { error: "מחיקה דורשת סינון מפורש של המשימות" };
       if (!filter.status) filter.status = "all";
-      const tasks = await loadTasks(spaceIds, filter, ctx.today, 2000);
+      const tasks = await loadTasks(spaceIds, filter, ctx.today, 2000, ctx.order);
       if (!tasks.length) return { result: { deleted: 0, note: "לא נמצאו משימות מתאימות" } };
       return {
         payload: { tool: "delete_tasks", ids: tasks.map((t) => t.id) },
@@ -408,13 +442,13 @@ export async function perform(payload: Payload, ctx: AgentCtx): Promise<{ messag
     }
     case "update_tasks": {
       // re-check scope: the stored ids must still be inside the selected spaces
-      const inScope = await loadTasks(ctx.spaces.map((s) => s.id), { ids: payload.ids, status: "all" }, ctx.today, 2000);
+      const inScope = await loadTasks(ctx.spaces.map((s) => s.id), { ids: payload.ids, status: "all" }, ctx.today, 2000, ctx.order);
       const r = await updateTasks(inScope.map((t) => t.id), payload.patch, ctx.today);
       const extra = r.advanced ? ` (${r.advanced} חוזרות עברו למועד הבא)` : "";
       return { message: `עודכנו ${r.updated} משימות${extra}`, result: r, changed: r.updated > 0 };
     }
     case "delete_tasks": {
-      const inScope = await loadTasks(ctx.spaces.map((s) => s.id), { ids: payload.ids, status: "all" }, ctx.today, 2000);
+      const inScope = await loadTasks(ctx.spaces.map((s) => s.id), { ids: payload.ids, status: "all" }, ctx.today, 2000, ctx.order);
       const n = await deleteTasks(inScope.map((t) => t.id));
       return { message: `נמחקו ${n} משימות`, result: { deleted: n }, changed: n > 0 };
     }

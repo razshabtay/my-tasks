@@ -45,6 +45,13 @@ export function Sidebar({ route }: { route: Route }) {
       >
         <span>＋</span> מרחב חדש
       </button>
+      <button
+        type="button"
+        onClick={() => openEditor({ kind: "priorities" })}
+        className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-start text-sm text-slate-500 hover:bg-slate-100"
+      >
+        <span>🚦</span> ניהול עדיפויות
+      </button>
     </nav>
   );
 }

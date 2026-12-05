@@ -20,6 +20,9 @@ function getPool(): Pool {
   return global.__tasksDbPool;
 }
 
+/** A task's priorities as a JSON array, falling back to the legacy single column for rows that predate `priorities`. */
+export const PRIORITIES_SQL = `COALESCE(priorities, CASE WHEN priority = 'none' THEN '[]'::jsonb ELSE jsonb_build_array(priority) END)`;
+
 const SCHEMA = `
 CREATE SEQUENCE IF NOT EXISTS sync_seq;
 
@@ -53,6 +56,10 @@ CREATE TABLE IF NOT EXISTS tasks (
   deleted boolean NOT NULL DEFAULT false,
   seq bigint NOT NULL DEFAULT nextval('sync_seq')
 );
+
+-- several priorities per task. Nullable on purpose and never backfilled: rows written before this column existed
+-- are read through PRIORITIES_SQL, and the old single \`priority\` column keeps being written for older app versions.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS priorities jsonb;
 
 CREATE TABLE IF NOT EXISTS attachments (
   id text PRIMARY KEY,

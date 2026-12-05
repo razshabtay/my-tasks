@@ -2,15 +2,33 @@
 
 import { useEffect } from "react";
 
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+export function Modal({
+  title,
+  onClose,
+  stacked = false,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  /** opened on top of another modal: sits above it and takes the Escape key for itself */
+  stacked?: boolean;
+  children: React.ReactNode;
+}) {
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (stacked) e.stopPropagation();
+      onClose();
+    };
+    window.addEventListener("keydown", onKey, stacked);
+    return () => window.removeEventListener("keydown", onKey, stacked);
+  }, [onClose, stacked]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 md:items-center" onMouseDown={onClose}>
+    <div
+      className={`fixed inset-0 ${stacked ? "z-[60]" : "z-50"} flex items-end justify-center bg-black/40 md:items-center`}
+      onMouseDown={onClose}
+    >
       <div
         role="dialog"
         aria-label={title}

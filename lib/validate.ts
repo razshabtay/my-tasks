@@ -1,5 +1,5 @@
 import { isDateStr } from "./dates";
-import { isPriority } from "./priority";
+import { legacyPriority, normalizePriorities } from "./priority";
 import { normalizeRepeat } from "./recurrence";
 import type { Attachment, Setting, Space, Task } from "./types";
 
@@ -30,11 +30,14 @@ export function sanitizeTask(x: unknown): Task | null {
   const title = str(o.title, 500).trim();
   if (!title) return null;
   const now = Date.now();
+  // an older app version only sends the single `priority`; derive the list from it
+  const priorities = normalizePriorities(o.priorities, o.priority);
   return {
     id: o.id,
     space_id: o.space_id,
     title,
-    priority: isPriority(o.priority) ? o.priority : "none",
+    priorities,
+    priority: legacyPriority(priorities),
     status: o.status === "doing" ? "doing" : "todo",
     done: o.done === true,
     done_at: o.done_at == null ? null : num(o.done_at, now),
