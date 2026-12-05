@@ -210,7 +210,7 @@ export function DayBoard({
     >
       <div
         className={cn(
-          "-mx-4 flex scroll-px-4 items-start gap-3 overflow-x-auto px-4 pb-4 md:-mx-8 md:scroll-px-8 md:px-8",
+          "-mx-4 flex scroll-px-4 items-start gap-8 overflow-x-auto px-4 pb-4 md:-mx-8 md:scroll-px-8 md:gap-3 md:px-8",
           active ? "snap-none" : "snap-x snap-mandatory md:snap-none",
         )}
       >
@@ -275,8 +275,8 @@ function BoardColumn({
       ref={setNodeRef}
       aria-label={col.title}
       className={cn(
-        "shrink-0 snap-start rounded-2xl border p-2.5 transition-colors",
-        single ? "w-full max-w-xl" : "w-[78vw] max-w-[19rem] md:w-72",
+        "shrink-0 snap-start snap-always rounded-2xl border p-2.5 transition-colors md:snap-normal",
+        single ? "w-full max-w-xl" : "w-full md:w-72",
         col.tone === "today" ? "border-emerald-200 bg-emerald-50/60" : "border-slate-200 bg-slate-50/80",
         highlight && "border-indigo-400 bg-indigo-50 ring-2 ring-indigo-300",
       )}
