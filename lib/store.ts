@@ -355,6 +355,14 @@ export function updateSpace(id: string, patch: Partial<Pick<Space, "name" | "col
   queue("spaces", id);
 }
 
+/** Saves a new manual order of the spaces (ids in the wanted order). Only spaces whose position changed are written. */
+export function reorderSpaces(orderedIds: string[]) {
+  orderedIds.forEach((id, i) => {
+    const s = state.spaces.find((x) => x.id === id && !x.deleted);
+    if (s && s.sort !== i) updateSpace(id, { sort: i });
+  });
+}
+
 /** Soft-deletes the space together with its tasks and photos. */
 export function deleteSpace(id: string) {
   const prev = state.spaces.find((s) => s.id === id);

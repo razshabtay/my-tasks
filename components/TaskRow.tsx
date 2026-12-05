@@ -14,7 +14,19 @@ const TONE: Record<string, string> = {
   future: "text-slate-500 bg-slate-100",
 };
 
-export function TaskRow({ task, showSpace = false }: { task: Task; showSpace?: boolean }) {
+export function TaskRow({
+  task,
+  showSpace = false,
+  compact = false,
+  showDue = true,
+}: {
+  task: Task;
+  showSpace?: boolean;
+  /** narrow card for the day board: no status button, a priority bar instead of long labels */
+  compact?: boolean;
+  /** compact only: show the due-date pill (the board column already says the day) */
+  showDue?: boolean;
+}) {
   const { today, toast, openEditor } = useUI();
   const app = useAppState();
   const pr = priorityDef(task.priority);
@@ -34,6 +46,44 @@ export function TaskRow({ task, showSpace = false }: { task: Task; showSpace?: b
   }
 
   const due = task.due_date ? formatDue(task.due_date, today) : null;
+
+  if (compact) {
+    return (
+      <div className="flex items-start gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-2 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+        <button
+          type="button"
+          onClick={onCheck}
+          aria-label="סמן כבוצע"
+          title="סמן כבוצע"
+          className="mt-0.5 h-5 w-5 shrink-0 rounded-full border-2 transition active:scale-90"
+          style={{ borderColor: pr.color }}
+        />
+        <button type="button" onClick={() => openEditor({ kind: "task-edit", id: task.id })} className="min-w-0 flex-1 text-start">
+          <div className="break-words text-[14px] leading-snug text-slate-900">{task.title}</div>
+          <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-500">
+            {space && (
+              <span className="inline-flex min-w-0 items-center gap-1">
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: space.color }} />
+                <span className="truncate">{space.name}</span>
+              </span>
+            )}
+            {showDue && due && !task.done && (
+              <span className={cn("rounded-full px-1.5 py-px", TONE[due.tone])}>{due.text}</span>
+            )}
+            {task.status === "doing" && <span className="rounded-full bg-amber-100 px-1.5 py-px text-amber-800">בביצוע</span>}
+            {task.repeat && (
+              <span className="text-indigo-600" title={describeRepeat(task.repeat, task.due_date, today)}>
+                ↻
+              </span>
+            )}
+            {task.note && <span className="text-slate-400">≡</span>}
+            {photos > 0 && <span>📎 {photos}</span>}
+            <span className="ms-auto h-1 w-5 shrink-0 rounded-full" style={{ background: pr.color }} aria-hidden />
+          </div>
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div

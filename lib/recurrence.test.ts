@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { advanceRecurring, describeRepeat, nextOccurrence, normalizeRepeat, occursOn } from "./recurrence";
+import { advanceRecurring, describeRepeat, followDueChange, nextOccurrence, normalizeRepeat, occursOn } from "./recurrence";
 import type { Repeat } from "./types";
 
 // 2026-12-05 is a Saturday.
@@ -127,5 +127,23 @@ describe("describeRepeat", () => {
     expect(describeRepeat({ unit: "month", interval: 3, monthMode: "date", dayOfMonth: 7 })).toBe("כל 3 חודשים בתאריך 7");
     expect(describeRepeat({ unit: "month", interval: 1, monthMode: "last" })).toBe("כל חודש ביום האחרון בחודש");
     expect(describeRepeat({ unit: "year", interval: 1 })).toBe("כל שנה");
+  });
+});
+
+describe("followDueChange", () => {
+  it("moves a monthly same-date rule together with the due date", () => {
+    expect(followDueChange({ unit: "month", interval: 1, dayOfMonth: 5 }, "2026-12-05", "2026-12-08")).toEqual({
+      unit: "month",
+      interval: 1,
+      dayOfMonth: 8,
+    });
+  });
+  it("keeps a customised monthly day", () => {
+    const r = { unit: "month" as const, interval: 1, dayOfMonth: 20 };
+    expect(followDueChange(r, "2026-12-05", "2026-12-08")).toBe(r);
+  });
+  it("leaves other rules alone", () => {
+    const r = { unit: "week" as const, interval: 1, weekdays: [1] };
+    expect(followDueChange(r, "2026-12-07", "2026-12-08")).toBe(r);
   });
 });

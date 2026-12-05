@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { addDays, parseDate } from "@/lib/dates";
+import { addDays } from "@/lib/dates";
 import { PRIORITIES } from "@/lib/priority";
+import { followDueChange } from "@/lib/recurrence";
 import {
   activeSpaces,
   attachmentsOf,
@@ -34,7 +35,7 @@ export function TaskSheet({ target }: { target: Target }) {
   const [spaceId, setSpaceId] = useState(existing?.space_id ?? (target.kind === "task-new" ? target.spaceId : undefined) ?? spaces[0]?.id ?? "");
   const [priority, setPriority] = useState<Priority>(existing?.priority ?? "none");
   const [status, setStatus] = useState<Status>(existing?.status ?? "todo");
-  const [due, setDue] = useState<string | null>(existing?.due_date ?? null);
+  const [due, setDue] = useState<string | null>(existing?.due_date ?? (target.kind === "task-new" ? target.due : undefined) ?? null);
   const [note, setNote] = useState(existing?.note ?? "");
   const [labels, setLabels] = useState<string[]>(existing?.labels ?? []);
   const [labelDraft, setLabelDraft] = useState("");
@@ -54,11 +55,7 @@ export function TaskSheet({ target }: { target: Target }) {
 
   function changeDue(next: string | null) {
     // keep a monthly "same date" rule following the due date unless it was customised
-    if (repeat?.unit === "month" && (repeat.monthMode ?? "date") === "date" && due && next) {
-      if ((repeat.dayOfMonth ?? parseDate(due).d) === parseDate(due).d) {
-        setRepeat({ ...repeat, dayOfMonth: parseDate(next).d });
-      }
-    }
+    if (repeat && due && next) setRepeat(followDueChange(repeat, due, next));
     if (next === null) setRepeat(null); // a repeating task needs a date
     setDue(next);
   }

@@ -99,7 +99,7 @@ export function AppShell() {
             <Chips route={route} />
           </header>
 
-          <main className="mx-auto max-w-3xl px-4 py-5 pb-32 md:px-8 md:py-8">
+          <main className={`mx-auto px-4 py-5 pb-32 md:px-8 md:py-8 ${route.name === "space" ? "max-w-3xl" : "max-w-none"}`}>
             {route.name === "space" ? <SpaceView key={route.id} spaceId={route.id} /> : <Dashboard />}
           </main>
         </div>

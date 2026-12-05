@@ -158,3 +158,15 @@ export function describeRepeat(r: Repeat, anchor?: string | null, today?: string
   if (r.end?.type === "count") s += ` · ${r.end.count} פעמים`;
   return s;
 }
+
+/**
+ * When a repeating task's date moves, a monthly "same date" rule follows it
+ * (unless the user customised the day), so the next occurrence does not snap back.
+ */
+export function followDueChange(r: Repeat, oldDue: string | null, newDue: string): Repeat {
+  if (r.unit === "month" && (r.monthMode ?? "date") === "date" && oldDue) {
+    const old = parseDate(oldDue);
+    if ((r.dayOfMonth ?? old.d) === old.d) return { ...r, dayOfMonth: parseDate(newDue).d };
+  }
+  return r;
+}

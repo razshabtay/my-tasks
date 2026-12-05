@@ -10,7 +10,7 @@ export interface ToastItem {
 }
 
 export type EditorTarget =
-  | { kind: "task-new"; spaceId?: string }
+  | { kind: "task-new"; spaceId?: string; due?: string }
   | { kind: "task-edit"; id: string }
   | { kind: "space-new" }
   | { kind: "space-edit"; id: string };
