@@ -18,8 +18,8 @@ import {
   type UniqueIdentifier,
 } from "@dnd-kit/core";
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
-import { useMemo, useState, type ReactNode } from "react";
+import { CSS, getEventCoordinates } from "@dnd-kit/utilities";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Column } from "@/lib/boardColumns";
 import { MANUAL_BASE, isManual } from "@/lib/priority";
 import { followDueChange } from "@/lib/recurrence";
@@ -31,6 +31,10 @@ import { cn, useUI } from "./ui";
 export type { Column };
 
 type Order = Record<string, string[]>;
+
+/** how close to the board's side edge (px) a dragged card starts scrolling the board, and the top speed (px/s) at the very edge */
+const EDGE_ZONE = 96;
+const EDGE_SPEED = 900;
 
 const COL = "col:";
 const isColId = (id: UniqueIdentifier) => String(id).startsWith(COL);
@@ -62,10 +66,56 @@ export function DayBoard({
   const { toast, openEditor } = useUI();
   const [order, setOrder] = useState<Order | null>(null);
   const [active, setActive] = useState<{ task: Task; width?: number; origin: string } | null>(null);
+  const boardRef = useRef<HTMLDivElement>(null);
+  const pointerX = useRef<number | null>(null);
+  const dragging = active !== null;
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
   );
+
+  // While a card is held near the left or right edge of the board, scroll the board that way (works the same in right-to-left).
+  useEffect(() => {
+    const el = boardRef.current;
+    if (!dragging || !el) return;
+    // the real finger/mouse position (the library's own drag offset also counts the board's scrolling, which would drift)
+    const track = (ev: Event) => {
+      const c = getEventCoordinates(ev);
+      if (c) pointerX.current = c.x;
+    };
+    document.addEventListener("mousemove", track);
+    document.addEventListener("touchmove", track, { passive: true });
+    let raf = 0;
+    let last = performance.now();
+    let carry = 0;
+    const tick = (now: number) => {
+      const dt = Math.min(now - last, 50) / 1000;
+      last = now;
+      const x = pointerX.current;
+      if (x !== null) {
+        const rect = el.getBoundingClientRect();
+        const zone = Math.min(EDGE_ZONE, rect.width / 4);
+        const dir = x < rect.left + zone ? -1 : x > rect.right - zone ? 1 : 0;
+        if (dir) {
+          const depth = dir < 0 ? (rect.left + zone - x) / zone : (x - (rect.right - zone)) / zone;
+          carry += dir * Math.min(depth, 1) * EDGE_SPEED * dt;
+          const whole = Math.trunc(carry);
+          if (whole) {
+            el.scrollLeft += whole;
+            carry -= whole;
+          }
+        }
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener("mousemove", track);
+      document.removeEventListener("touchmove", track);
+      pointerX.current = null;
+    };
+  }, [dragging]);
 
   const byId = useMemo(() => new Map(columns.flatMap((c) => c.tasks).map((t) => [t.id, t])), [columns]);
   const dropColumns = useMemo(() => new Set(columns.filter((c) => c.drop).map((c) => c.key)), [columns]);
@@ -91,6 +141,7 @@ export function DayBoard({
   function onDragStart(e: DragStartEvent) {
     const task = byId.get(String(e.active.id));
     if (!task) return;
+    pointerX.current = getEventCoordinates(e.activatorEvent)?.x ?? null;
     const snapshot: Order = Object.fromEntries(columns.map((c) => [c.key, c.tasks.map((t) => t.id)]));
     setOrder(snapshot);
     setActive({ task, width: e.active.rect.current.initial?.width, origin: containerOf(snapshot, task.id) ?? "" });
@@ -200,6 +251,8 @@ export function DayBoard({
       id="day-board"
       sensors={sensors}
       collisionDetection={collide}
+      // the library scrolls sideways only for left-to-right boards (it reads scrollLeft<=0 as "at the left end" and never scrolls a right-to-left one that way), so the board scrolls itself, below
+      autoScroll={{ canScroll: (el) => el !== boardRef.current, layoutShiftCompensation: false }}
       onDragStart={onDragStart}
       onDragOver={onDragOver}
       onDragEnd={onDragEnd}
@@ -209,6 +262,7 @@ export function DayBoard({
       }}
     >
       <div
+        ref={boardRef}
         className={cn(
           "-mx-4 flex scroll-px-4 items-start gap-8 overflow-x-auto px-4 pb-4 md:-mx-8 md:scroll-px-8 md:gap-3 md:px-8",
           active ? "snap-none" : "snap-x snap-mandatory md:snap-none",
