@@ -18,7 +18,8 @@ export interface Column {
   showDue: boolean;
 }
 
-const isOpen = (t: Task) => !t.deleted && !t.done;
+/** the tasks a board shows: the open ones, or (when the filter asks for "only completed") the completed ones */
+const shown = (done: boolean) => (t: Task) => !t.deleted && t.done === done;
 
 function dayColumn(open: Task[], date: string, index: number, today: string, order: PriorityOrder): Column {
   const wd = DAY_LONG[weekday(date)];
@@ -36,8 +37,8 @@ function dayColumn(open: Task[], date: string, index: number, today: string, ord
 }
 
 /** Just today's column (the "היום" button): no later days. */
-export function todayColumn(tasks: Task[], today: string, order: PriorityOrder): Column {
-  return dayColumn(tasks.filter(isOpen), today, 0, today, order);
+export function todayColumn(tasks: Task[], today: string, order: PriorityOrder, done = false): Column {
+  return dayColumn(tasks.filter(shown(done)), today, 0, today, order);
 }
 
 /**
@@ -46,8 +47,8 @@ export function todayColumn(tasks: Task[], today: string, order: PriorityOrder):
  * The later column is ordered by priority only; the day columns and the undated one also keep
  * the order you placed by hand (see `PriorityOrder.orderDay`).
  */
-export function buildColumns(tasks: Task[], today: string, days: number, order: PriorityOrder): Column[] {
-  const open = tasks.filter(isOpen);
+export function buildColumns(tasks: Task[], today: string, days: number, order: PriorityOrder, done = false): Column[] {
+  const open = tasks.filter(shown(done));
   const lastDay = addDays(today, days - 1);
   const cols: Column[] = [];
   for (let i = 0; i < days; i++) cols.push(dayColumn(open, addDays(today, i), i, today, order));

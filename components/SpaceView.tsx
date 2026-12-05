@@ -36,8 +36,8 @@ export function SpaceView({ spaceId }: { spaceId: string }) {
     [tasks, filters, today, photoTaskIds],
   );
   const columns = useMemo(
-    () => (tab === "7" || tab === "10" ? buildColumns(filtered, today, Number(tab), order) : []),
-    [filtered, tab, today, order],
+    () => (tab === "7" || tab === "10" ? buildColumns(filtered, today, Number(tab), order, filters.show === "done") : []),
+    [filtered, tab, today, order, filters.show],
   );
 
   if (!space) {

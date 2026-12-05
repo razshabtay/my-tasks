@@ -4,6 +4,9 @@ import type { Task } from "./types";
 /** "no priority" as a value in `TaskFilters.priorities` (every other value is a priority id). */
 export const NO_PRIORITY = "none";
 
+/** completed or not: "any" = both, "open" = only open tasks, "done" = only tasks that were completed */
+export type ShowFilter = "any" | "open" | "done";
+
 export type DatePreset = "today" | "tomorrow" | "week" | "ten" | "undated" | "later";
 
 export interface TaskFilters {
@@ -18,6 +21,7 @@ export interface TaskFilters {
   /** custom due-date range, inclusive; either end may be empty */
   from: string | null;
   to: string | null;
+  show: ShowFilter;
   repeat: "any" | "yes" | "no";
   hasNote: boolean;
   hasPhotos: boolean;
@@ -34,6 +38,7 @@ export function emptyFilters(): TaskFilters {
     dates: [],
     from: null,
     to: null,
+    show: "any",
     repeat: "any",
     hasNote: false,
     hasPhotos: false,
@@ -52,6 +57,12 @@ export const DATE_LABEL: Record<DatePreset, string> = {
   later: "אחרי 10 ימים",
 };
 
+export const SHOW_LABEL: Record<ShowFilter, string> = {
+  any: "הכול",
+  open: "רק פתוחות",
+  done: "רק שבוצעו",
+};
+
 const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 const strings = (v: unknown, max: number): string[] =>
   Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && x.length > 0 && x.length < 80))].slice(0, max) : [];
@@ -67,6 +78,8 @@ export function normalizeFilters(raw: unknown): TaskFilters {
     dates: strings(o.dates, 10).filter((d): d is DatePreset => (DATE_PRESETS as string[]).includes(d)),
     from: isDate(o.from) ? o.from : base.from,
     to: isDate(o.to) ? o.to : base.to,
+    // filters saved before the task status was removed carried this as `status` ("open" / "done" still mean the same)
+    show: o.show === "open" || o.show === "done" ? o.show : o.status === "open" || o.status === "done" ? o.status : "any",
     repeat: o.repeat === "yes" || o.repeat === "no" ? o.repeat : "any",
     hasNote: o.hasNote === true,
     hasPhotos: o.hasPhotos === true,
@@ -81,6 +94,7 @@ export function countActive(f: TaskFilters): number {
     f.priorities.length > 0,
     f.spaces.length > 0,
     f.dates.length > 0 || !!f.from || !!f.to,
+    f.show !== "any",
     f.repeat !== "any",
     f.hasNote,
     f.hasPhotos,
@@ -133,6 +147,8 @@ export function matchesFilters(t: Task, f: TaskFilters, ctx: FilterCtx): boolean
   if (f.spaces.length && !f.spaces.includes(t.space_id)) return false;
   if (!matchesPriorities(t, f)) return false;
   if (!matchesDate(t.due_date, f, ctx.today)) return false;
+  if (f.show === "open" && t.done) return false;
+  if (f.show === "done" && !t.done) return false;
   if (f.repeat === "yes" && !t.repeat) return false;
   if (f.repeat === "no" && t.repeat) return false;
   if (f.hasNote && !t.note.trim()) return false;
@@ -183,6 +199,7 @@ export function describeFilters(
     if (f.from || f.to) parts.push(`${f.from ?? "…"} עד ${f.to ?? "…"}`);
     chips.push({ key: "dates", label: `תאריך: ${parts.join(", ")}`, clear: (x) => ({ ...x, dates: [], from: null, to: null }) });
   }
+  if (f.show !== "any") chips.push({ key: "show", label: SHOW_LABEL[f.show], clear: (x) => ({ ...x, show: "any" }) });
   if (f.repeat !== "any") {
     chips.push({ key: "repeat", label: f.repeat === "yes" ? "חוזרות" : "לא חוזרות", clear: (x) => ({ ...x, repeat: "any" }) });
   }

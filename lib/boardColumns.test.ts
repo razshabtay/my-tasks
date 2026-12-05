@@ -93,6 +93,16 @@ describe("buildColumns", () => {
   });
 });
 
+describe("only completed tasks", () => {
+  it("a board built for completed tasks holds just those, in their day", () => {
+    const doneToday = task({ due_date: TODAY, done: true, done_at: 3 });
+    const openToday = task({ due_date: TODAY });
+    const cols = buildColumns([doneToday, openToday], TODAY, 7, order, true);
+    expect(cols.find((c) => c.key === TODAY)!.tasks).toEqual([doneToday]);
+    expect(todayColumn([doneToday, openToday], TODAY, order, true).tasks).toEqual([doneToday]);
+  });
+});
+
 describe("todayColumn", () => {
   it("is only today: no overdue, no other days", () => {
     const overdue = task({ due_date: "2026-12-01" });

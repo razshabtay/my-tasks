@@ -40,12 +40,14 @@ export function Dashboard() {
     () => applyFilters(pool, { ...filters, spaces: [] }, { today, photoTaskIds }),
     [pool, filters, today, photoTaskIds],
   );
-  const open = useMemo(() => filtered.filter((t) => !t.done), [filtered]);
+  // the boards show open tasks, or only the completed ones when the filter asks for that
+  const showDone = filters.show === "done";
+  const open = useMemo(() => filtered.filter((t) => t.done === showDone), [filtered, showDone]);
   const filtering = countActive(filters) > 0;
   const dueToday = open.filter((t) => t.due_date === today).length;
 
-  const columns = useMemo(() => buildColumns(open, today, days, order), [open, today, days, order]);
-  const todayCols = useMemo(() => [todayColumn(open, today, order)], [open, today, order]);
+  const columns = useMemo(() => buildColumns(open, today, days, order, showDone), [open, today, days, order, showDone]);
+  const todayCols = useMemo(() => [todayColumn(open, today, order, showDone)], [open, today, order, showDone]);
 
   const firstSpace = [...selected][0];
 

@@ -5,12 +5,14 @@ import {
   DATE_LABEL,
   DATE_PRESETS,
   NO_PRIORITY,
+  SHOW_LABEL,
   countActive,
   describeFilters,
   emptyFilters,
   labelsOf,
   normalizeFilters,
   type DatePreset,
+  type ShowFilter,
   type TaskFilters,
 } from "@/lib/filters";
 import { getSetting, setSetting, useAppState, usePriorities } from "@/lib/store";
@@ -249,6 +251,14 @@ export function FilterBar({
                 className="rounded-lg border border-slate-300 px-2 py-1 text-sm"
               />
             </span>
+          </Section>
+
+          <Section title="ביצוע">
+            {(Object.keys(SHOW_LABEL) as ShowFilter[]).map((s) => (
+              <button key={s} type="button" aria-pressed={filters.show === s} onClick={() => set({ show: s })} className={chip(filters.show === s)}>
+                {SHOW_LABEL[s]}
+              </button>
+            ))}
           </Section>
 
           <Section title="עוד">
