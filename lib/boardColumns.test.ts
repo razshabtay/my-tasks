@@ -41,10 +41,9 @@ describe("buildColumns", () => {
   const deleted = task({ due_date: TODAY, deleted: true });
   const all = [overdue, today, inSeven, inTen, later, undated, done, deleted];
 
-  it("7 days: overdue, 7 day columns, later, undated; done and deleted are left out", () => {
+  it("7 days: 7 day columns, later, undated; overdue, done and deleted are left out", () => {
     const cols = buildColumns(all, TODAY, 7, order);
     expect(cols.map((c) => c.key)).toEqual([
-      "overdue",
       TODAY,
       "2026-12-06",
       "2026-12-07",
@@ -55,7 +54,7 @@ describe("buildColumns", () => {
       "later",
       "undated",
     ]);
-    expect(cols.find((c) => c.key === "overdue")!.tasks).toEqual([overdue]);
+    expect(cols.flatMap((c) => c.tasks)).not.toContain(overdue);
     expect(cols.find((c) => c.key === TODAY)!.tasks).toEqual([today]);
     expect(cols.find((c) => c.key === "2026-12-11")!.tasks).toEqual([inSeven]);
     expect(cols.find((c) => c.key === "later")!.tasks).toEqual([inTen, later]);
@@ -70,7 +69,7 @@ describe("buildColumns", () => {
     expect(cols.find((c) => c.key === "later")!.tasks).toEqual([later]);
   });
 
-  it("empty overdue / later / undated columns are not shown, day columns always are", () => {
+  it("empty later / undated columns are not shown, day columns always are", () => {
     const cols = buildColumns([today], TODAY, 7, order);
     expect(cols).toHaveLength(7);
     expect(cols[0]).toMatchObject({ key: TODAY, title: "היום", tone: "today", due: TODAY, drop: true, canAdd: true });

@@ -7,7 +7,7 @@ export interface Column {
   title: string;
   sub?: string;
   tasks: Task[];
-  tone: "overdue" | "today" | "normal" | "muted";
+  tone: "today" | "normal" | "muted";
   /** due date a task dropped here (or added here) gets; undefined = no date */
   due?: string;
   /** tasks can be dropped (and re-ordered) here */
@@ -35,22 +35,21 @@ function dayColumn(open: Task[], date: string, index: number, today: string, ord
   };
 }
 
-/** Just today's column (the "היום" button): no overdue, no later days. */
+/** Just today's column (the "היום" button): no later days. */
 export function todayColumn(tasks: Task[], today: string, order: PriorityOrder): Column {
   return dayColumn(tasks.filter(isOpen), today, 0, today, order);
 }
 
 /**
- * The day board: overdue · one column per day for `days` days starting today · later · undated.
- * Overdue / later columns are ordered by priority only; the day columns and the undated one also keep
+ * The day board: one column per day for `days` days starting today · later · undated.
+ * There is no overdue column (by choice): overdue tasks are in the full list ("כל המשימות") and the "באיחור" filter.
+ * The later column is ordered by priority only; the day columns and the undated one also keep
  * the order you placed by hand (see `PriorityOrder.orderDay`).
  */
 export function buildColumns(tasks: Task[], today: string, days: number, order: PriorityOrder): Column[] {
   const open = tasks.filter(isOpen);
   const lastDay = addDays(today, days - 1);
   const cols: Column[] = [];
-  const late = open.filter((t) => t.due_date !== null && t.due_date < today).sort(order.compareTasks);
-  if (late.length) cols.push({ key: "overdue", title: "באיחור", tasks: late, tone: "overdue", drop: false, canAdd: false, showDue: true });
   for (let i = 0; i < days; i++) cols.push(dayColumn(open, addDays(today, i), i, today, order));
   const later = open.filter((t) => t.due_date !== null && t.due_date > lastDay).sort(order.compareTasks);
   if (later.length) cols.push({ key: "later", title: "מאוחר יותר", tasks: later, tone: "muted", drop: false, canAdd: false, showDue: true });

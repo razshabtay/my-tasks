@@ -285,7 +285,7 @@ function BoardColumn({
         <h3
           className={cn(
             "text-[15px] font-bold",
-            col.tone === "overdue" ? "text-red-600" : col.tone === "today" ? "text-emerald-800" : "text-slate-900",
+            col.tone === "today" ? "text-emerald-800" : "text-slate-900",
           )}
         >
           {col.title}
