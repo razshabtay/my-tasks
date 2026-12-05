@@ -210,7 +210,7 @@ export function DayBoard({
     >
       <div
         className={cn(
-          "-mx-4 flex items-start gap-3 overflow-x-auto px-4 pb-4 md:-mx-8 md:px-8",
+          "-mx-4 flex scroll-px-4 items-start gap-3 overflow-x-auto px-4 pb-4 md:-mx-8 md:scroll-px-8 md:px-8",
           active ? "snap-none" : "snap-x snap-mandatory md:snap-none",
         )}
       >
