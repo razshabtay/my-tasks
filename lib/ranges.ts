@@ -1,5 +1,5 @@
 import { addDays } from "./dates";
-import { compareTasks } from "./priority";
+import { compareInDay, compareTasks } from "./priority";
 import type { Task } from "./types";
 
 export type RangeKey = "7" | "10" | "all";
@@ -39,7 +39,7 @@ export function buildRangeView(tasks: Task[], range: RangeKey, today: string): R
     arr.push(t);
     byDay.set(t.due_date!, arr);
   }
-  const days = [...byDay.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([date, ts]) => ({ date, tasks: ts }));
+  const days = [...byDay.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([date, ts]) => ({ date, tasks: ts.sort(compareInDay) }));
   const undated = range === "all" ? open.filter((t) => t.due_date === null) : [];
   const done = tasks
     .filter((t) => !t.deleted && t.done && (range === "all" || (t.due_date !== null && t.due_date <= (end ?? t.due_date))))

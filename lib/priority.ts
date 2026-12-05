@@ -42,3 +42,22 @@ export function compareTasks(a: Task, b: Task): number {
   if (a.sort !== b.sort) return a.sort - b.sort;
   return a.created_at - b.created_at;
 }
+
+/**
+ * Hand-placed order inside a day column. A task the user dragged into a spot gets `sort = MANUAL_BASE + position`.
+ * Smaller values (0, or the order an import happened to use) mean "never placed by hand".
+ */
+export const MANUAL_BASE = 1_000_000;
+
+export function isManual(t: Pick<Task, "sort">): boolean {
+  return t.sort >= MANUAL_BASE;
+}
+
+/** Order inside one day column: tasks nobody placed yet come first (by priority), then the hand-placed ones as arranged. */
+export function compareInDay(a: Task, b: Task): number {
+  const am = isManual(a);
+  const bm = isManual(b);
+  if (am !== bm) return am ? 1 : -1;
+  if (am && a.sort !== b.sort) return a.sort - b.sort;
+  return compareTasks(a, b);
+}

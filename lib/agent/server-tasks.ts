@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { addDays, isDateStr } from "../dates";
 import { query, transaction } from "../db";
-import { compareTasks, isPriority } from "../priority";
+import { MANUAL_BASE, compareTasks, isPriority } from "../priority";
 import { advanceRecurring, normalizeRepeat } from "../recurrence";
 import type { Priority, Repeat, Space, Status, Task } from "../types";
 
@@ -172,9 +172,11 @@ export async function updateTasks(ids: string[], patch: TaskPatch, today: string
         next.done_at = null;
       }
       const updatedAt = Math.max(Date.now(), Number(t.updated_at) + 1);
+      // a new day means the old hand-placed position no longer applies
+      const sort = next.due_date !== t.due_date && t.sort >= MANUAL_BASE ? 0 : t.sort;
       await c.query(
         `UPDATE tasks SET space_id=$2, title=$3, priority=$4, status=$5, done=$6, done_at=$7, due_date=$8, note=$9,
-           labels=$10::jsonb, repeat=$11::jsonb, repeat_count=$12, updated_at=$13, seq=nextval('sync_seq') WHERE id=$1`,
+           labels=$10::jsonb, repeat=$11::jsonb, repeat_count=$12, updated_at=$13, sort=$14, seq=nextval('sync_seq') WHERE id=$1`,
         [
           t.id,
           next.space_id,
@@ -189,6 +191,7 @@ export async function updateTasks(ids: string[], patch: TaskPatch, today: string
           next.repeat ? JSON.stringify(next.repeat) : null,
           next.repeat_count,
           updatedAt,
+          sort,
         ],
       );
       updated++;

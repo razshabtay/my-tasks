@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { DAY_LONG, addDays, formatShort, weekday } from "@/lib/dates";
-import { compareTasks } from "@/lib/priority";
+import { compareInDay, compareTasks } from "@/lib/priority";
 import { activeSpaces, getSetting, setSetting, useAppState } from "@/lib/store";
 import { DayBoard, type Column } from "./DayBoard";
 import { cn, useUI } from "./ui";
@@ -45,7 +45,7 @@ export function Dashboard() {
         key: date,
         title: i === 0 ? "היום" : i === 1 ? "מחר" : `יום ${wd}`,
         sub: i < 2 ? `${wd} · ${formatShort(date, today)}` : formatShort(date, today),
-        tasks: open.filter((t) => t.due_date === date),
+        tasks: open.filter((t) => t.due_date === date).sort(compareInDay),
         tone: i === 0 ? "today" : "normal",
         due: date,
         drop: true,
@@ -57,7 +57,7 @@ export function Dashboard() {
     if (later.length) {
       cols.push({ key: "later", title: "מאוחר יותר", tasks: later, tone: "muted", drop: false, canAdd: false, showDue: true });
     }
-    const undated = open.filter((t) => t.due_date === null);
+    const undated = open.filter((t) => t.due_date === null).sort(compareInDay);
     if (undated.length) {
       cols.push({ key: "undated", title: "ללא תאריך", tasks: undated, tone: "muted", drop: true, canAdd: true, showDue: false });
     }

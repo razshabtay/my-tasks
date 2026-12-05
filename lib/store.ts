@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { idbDelete, idbGet, idbGetAll, idbPut, idbPutMany } from "./client-db";
 import { todayStr } from "./dates";
+import { MANUAL_BASE } from "./priority";
 import { advanceRecurring } from "./recurrence";
 import type { Attachment, Priority, Repeat, Setting, Space, Status, SyncPayload, Task } from "./types";
 
@@ -429,13 +430,15 @@ export function createTask(input: NewTask, id?: string): Task {
 }
 
 export type TaskPatch = Partial<
-  Pick<Task, "space_id" | "title" | "priority" | "status" | "due_date" | "note" | "labels" | "repeat" | "done" | "done_at" | "repeat_count" | "deleted">
+  Pick<Task, "space_id" | "title" | "priority" | "status" | "due_date" | "note" | "labels" | "repeat" | "done" | "done_at" | "repeat_count" | "deleted" | "sort">
 >;
 
 export function updateTask(id: string, patch: TaskPatch): Task | undefined {
   const prev = state.tasks.find((x) => x.id === id);
   if (!prev) return undefined;
-  const next: Task = { ...prev, ...patch, updated_at: bump(prev.updated_at) };
+  // a new day means the old hand-placed position no longer applies
+  const leftItsDay = patch.due_date !== undefined && patch.due_date !== prev.due_date && patch.sort === undefined && prev.sort >= MANUAL_BASE;
+  const next: Task = { ...prev, ...patch, ...(leftItsDay ? { sort: 0 } : {}), updated_at: bump(prev.updated_at) };
   setState({ tasks: state.tasks.map((x) => (x.id === id ? next : x)) });
   void idbPut("tasks", next).catch(swallow);
   queue("tasks", id);
