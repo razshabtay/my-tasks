@@ -36,6 +36,11 @@ interface AgentStatus {
 const PIN_KEY = "actions-pin";
 const SUGGESTIONS = ["מה המשימות הכי חשובות?", "מה באיחור?", "מה יש לי השבוע?"];
 
+/** The model sometimes slips in Markdown; the chat shows plain text. */
+function plain(s: string): string {
+  return s.replace(/\*\*(.+?)\*\*/g, "$1").replace(/^#{1,6}\s+/gm, "").replace(/^\s*[*]\s+/gm, "- ");
+}
+
 function readPin(): string {
   try {
     return localStorage.getItem(PIN_KEY) ?? "";
@@ -172,7 +177,7 @@ export function AgentChat({ open, onClose, route }: { open: boolean; onClose: ()
       }
       addMsg({
         role: "assistant",
-        text: data.reply ?? "",
+        text: plain(data.reply ?? ""),
         cards: data.pending?.map((p) => ({ ...p, state: "idle" as const })),
       });
       if (data.changed) await syncNow();
