@@ -43,7 +43,8 @@ async function networkFirstShell(request) {
   const cache = await caches.open(SHELL);
   try {
     const res = await Promise.race([fetch(request), timeout(4000)]);
-    if (res.ok) cache.put("/", res.clone());
+    // Only the app document itself is the offline shell; other pages (e.g. /privacy) must not overwrite it.
+    if (res.ok && new URL(request.url).pathname === "/") cache.put("/", res.clone());
     return res;
   } catch {
     return (await cache.match("/")) || new Response("offline", { status: 503, headers: { "Content-Type": "text/plain" } });
