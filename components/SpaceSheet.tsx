@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { isIphone } from "@/lib/device";
+import { avoidAutoKeyboard } from "@/lib/device";
 import { go } from "@/lib/hooks";
 import { SPACE_COLORS } from "@/lib/spaces";
 import { createSpace, deleteSpace, tasksOf, updateSpace, useAppState } from "@/lib/store";
@@ -21,9 +21,9 @@ export function SpaceSheet({ target }: { target: Target }) {
   const taskCount = existing ? tasksOf(existing.id, app).length : 0;
   const nameRef = useRef<HTMLInputElement>(null);
 
-  // ready to type, except on an iPhone (see TaskSheet: the keyboard would bring up iOS's own arrows-and-check bar)
+  // ready to type, except on an iPhone or iPad (see TaskSheet: the keyboard would bring up iOS's own arrows-and-check bar)
   useEffect(() => {
-    if (!isIphone()) nameRef.current?.focus();
+    if (!avoidAutoKeyboard()) nameRef.current?.focus();
   }, []);
 
   function save() {
