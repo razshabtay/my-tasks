@@ -83,7 +83,7 @@ export function PrioritySheet({ onClose, stacked = false }: { onClose: () => voi
         {top && (
           <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
             <span className="h-4 w-4 shrink-0 rounded-full" style={{ background: top.color }} />
-            <span className="flex-1 text-[15px]">{top.name}</span>
+            <span className="flex-1 text-[0.9375rem]">{top.name}</span>
             <span className="text-xs text-slate-400">תמיד ראשון</span>
           </div>
         )}
@@ -108,7 +108,7 @@ export function PrioritySheet({ onClose, stacked = false }: { onClose: () => voi
             onKeyDown={(e) => e.key === "Enter" && add()}
             dir="auto"
             placeholder="שם העדיפות"
-            className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2 text-[16px] outline-none focus:border-slate-500"
+            className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2 text-[1rem] outline-none focus:border-slate-500"
           />
           <button type="button" onClick={add} className="shrink-0 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white">
             הוסף
@@ -186,7 +186,7 @@ function PriorityRow({
           style={{ background: def.color }}
         />
         {def.builtin ? (
-          <span className="min-w-0 flex-1 truncate text-[15px]">{def.name}</span>
+          <span className="min-w-0 flex-1 truncate text-[0.9375rem]">{def.name}</span>
         ) : (
           <input
             value={draft}
@@ -194,7 +194,7 @@ function PriorityRow({
             onBlur={commitName}
             onKeyDown={(e) => e.key === "Enter" && (e.currentTarget.blur(), undefined)}
             dir="auto"
-            className="min-w-0 flex-1 rounded-md border border-transparent px-1 py-0.5 text-[15px] outline-none hover:border-slate-200 focus:border-slate-400"
+            className="min-w-0 flex-1 rounded-md border border-transparent px-1 py-0.5 text-[0.9375rem] outline-none hover:border-slate-200 focus:border-slate-400"
           />
         )}
         {def.builtin ? (

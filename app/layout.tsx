@@ -23,7 +23,12 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="he" dir="rtl" className={`${heebo.variable} h-full antialiased`}>
+    // suppressHydrationWarning: the script below adds a class to <html> before React starts
+    <html lang="he" dir="rtl" className={`${heebo.variable} h-full antialiased`} suppressHydrationWarning>
+      <head>
+        {/* an iPhone gets a slightly larger base text size (see globals.css); set before the first paint so nothing jumps */}
+        <script dangerouslySetInnerHTML={{ __html: `if(/iPhone|iPod/.test(navigator.userAgent))document.documentElement.classList.add("iphone")` }} />
+      </head>
       <body className="min-h-full">{children}</body>
     </html>
   );

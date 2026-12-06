@@ -145,7 +145,7 @@ export function FilterBar({
           onChange={(e) => set({ text: e.target.value })}
           dir="auto"
           placeholder="חיפוש במשימות…"
-          className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-[15px] outline-none focus:border-slate-500"
+          className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-[0.9375rem] outline-none focus:border-slate-500"
         />
       </div>
 
@@ -241,14 +241,14 @@ export function FilterBar({
                 {DATE_LABEL[p]}
               </button>
             ))}
-            <span className="inline-flex items-center gap-1.5 text-sm text-slate-500">
+            <span className="flex max-w-full flex-wrap items-center gap-1.5 text-sm text-slate-500">
               או טווח:
               <input
                 type="date"
                 aria-label="מתאריך"
                 value={filters.from ?? ""}
                 onChange={(e) => set({ from: e.target.value || null })}
-                className="rounded-lg border border-slate-300 px-2 py-1 text-sm"
+                className="min-w-0 rounded-lg border border-slate-300 px-2 py-1 text-sm"
               />
               עד
               <input
@@ -256,7 +256,7 @@ export function FilterBar({
                 aria-label="עד תאריך"
                 value={filters.to ?? ""}
                 onChange={(e) => set({ to: e.target.value || null })}
-                className="rounded-lg border border-slate-300 px-2 py-1 text-sm"
+                className="min-w-0 rounded-lg border border-slate-300 px-2 py-1 text-sm"
               />
             </span>
           </Section>

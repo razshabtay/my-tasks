@@ -77,7 +77,7 @@ function Bubbles({
           {m.text && (
             <div
               className={cn(
-                "max-w-[88%] whitespace-pre-wrap rounded-2xl px-3.5 py-2 text-[15px] leading-relaxed",
+                "max-w-[88%] whitespace-pre-wrap rounded-2xl px-3.5 py-2 text-[0.9375rem] leading-relaxed",
                 m.role === "user"
                   ? "rounded-es-sm bg-indigo-600 text-white"
                   : m.kind === "error"
@@ -560,7 +560,7 @@ export function AgentChat({ open, onClose }: { open: boolean; onClose: () => voi
               type="button"
               onClick={startNewChat}
               disabled={busy || (showNow && messages.length === 0)}
-              className="h-10 rounded-full bg-indigo-600 px-3.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:bg-slate-100 disabled:text-slate-400"
+              className="h-10 shrink-0 whitespace-nowrap rounded-full bg-indigo-600 px-3 text-sm font-semibold text-white hover:bg-indigo-700 disabled:bg-slate-100 disabled:text-slate-400"
             >
               ＋ שיחה חדשה
             </button>

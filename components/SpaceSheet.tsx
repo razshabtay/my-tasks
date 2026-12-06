@@ -44,7 +44,7 @@ export function SpaceSheet({ target }: { target: Target }) {
           onKeyDown={(e) => e.key === "Enter" && save()}
           dir="auto"
           placeholder="למשל: בית, ספורט, פרויקט…"
-          className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-[16px] outline-none focus:border-slate-500"
+          className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-[1rem] outline-none focus:border-slate-500"
         />
       </Field>
       <Field label="צבע">

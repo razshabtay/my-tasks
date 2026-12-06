@@ -39,7 +39,7 @@ export function NoteEditor({ initial, onSave, placeholder }: { initial: string; 
         }}
         placeholder={placeholder ?? "כתיבה חופשית: רעיונות, רשימות, כל מה שבא לך…"}
         dir="auto"
-        className="min-h-[55vh] w-full resize-y rounded-xl border border-slate-200 bg-white p-4 text-[15px] leading-relaxed text-slate-900 outline-none focus:border-slate-400"
+        className="min-h-[55vh] w-full resize-y rounded-xl border border-slate-200 bg-white p-4 text-[0.9375rem] leading-relaxed text-slate-900 outline-none focus:border-slate-400"
       />
       <div className="mt-1 text-xs text-slate-400">נשמר אוטומטית</div>
     </div>

@@ -90,7 +90,7 @@ export function SubtaskList({ items, onChange }: { items: Subtask[]; onChange: (
           enterKeyHint="next"
           placeholder={items.length >= MAX_SUBTASKS ? "הגעת למקסימום תת-משימות" : "הוסף תת-משימה"}
           disabled={items.length >= MAX_SUBTASKS}
-          className="min-w-0 flex-1 bg-transparent py-2 text-[15px] outline-none placeholder:text-slate-400"
+          className="min-w-0 flex-1 bg-transparent py-2 text-[0.9375rem] outline-none placeholder:text-slate-400"
         />
       </div>
     </div>
@@ -156,7 +156,7 @@ function SubtaskRow({
         dir="auto"
         aria-label="תת-משימה"
         className={cn(
-          "min-w-0 flex-1 bg-transparent py-2 text-[15px] outline-none",
+          "min-w-0 flex-1 bg-transparent py-2 text-[0.9375rem] outline-none",
           item.done ? "text-slate-400 line-through" : "text-slate-900",
         )}
       />

@@ -177,7 +177,7 @@ export function TaskSheet({ target }: { target: Target }) {
           rows={2}
           dir="auto"
           placeholder="מה צריך לעשות?"
-          className="min-h-[3.5rem] flex-1 resize-none rounded-xl border border-slate-300 px-3 py-2 text-[17px] outline-none focus:border-slate-500"
+          className="min-h-[3.5rem] flex-1 resize-none rounded-xl border border-slate-300 px-3 py-2 text-[1.0625rem] outline-none focus:border-slate-500"
         />
         <VoiceButton
           label="הכתבת כותרת"
@@ -278,7 +278,7 @@ export function TaskSheet({ target }: { target: Target }) {
             rows={3}
             dir="auto"
             placeholder="פרטים נוספים…"
-            className="flex-1 resize-y rounded-xl border border-slate-300 px-3 py-2 text-[15px] outline-none focus:border-slate-500"
+            className="flex-1 resize-y rounded-xl border border-slate-300 px-3 py-2 text-[0.9375rem] outline-none focus:border-slate-500"
           />
           <VoiceButton
             label="הכתבת הערה"

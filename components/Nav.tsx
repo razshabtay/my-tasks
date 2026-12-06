@@ -25,7 +25,7 @@ export function Sidebar({ route }: { route: Route }) {
 
   const item = (active: boolean) =>
     cn(
-      "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-start text-[15px] transition",
+      "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-start text-[0.9375rem] transition",
       active ? "bg-slate-900 font-semibold text-white" : "text-slate-700 hover:bg-slate-100",
     );
 

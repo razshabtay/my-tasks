@@ -65,8 +65,8 @@ export function TaskRow({
           style={{ borderColor: ringColor }}
         />
         <button type="button" onClick={() => openEditor({ kind: "task-edit", id: task.id })} className="min-w-0 flex-1 text-start">
-          <div className="break-words text-[14px] leading-snug text-slate-900">{task.title}</div>
-          <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-500">
+          <div className="break-words text-[0.875rem] leading-snug text-slate-900">{task.title}</div>
+          <div className="mt-1.5 flex items-center gap-1.5 text-[0.6875rem] text-slate-500">
             {space && (
               <span className="inline-flex min-w-0 items-center gap-1">
                 <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: space.color }} />
@@ -125,7 +125,7 @@ export function TaskRow({
       </button>
 
       <button type="button" onClick={() => openEditor({ kind: "task-edit", id: task.id })} className="min-w-0 flex-1 text-start">
-        <div className={cn("break-words text-[15px] leading-snug", task.done ? "text-slate-400 line-through" : "text-slate-900")}>
+        <div className={cn("break-words text-[0.9375rem] leading-snug", task.done ? "text-slate-400 line-through" : "text-slate-900")}>
           {task.title}
         </div>
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">

@@ -14,6 +14,11 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 
+/* iPhone only (the class is set by a tiny script in the layout): everything is sized in rem, so a larger base makes the whole app a bit bigger. */
+html.iphone {
+  font-size: 115%;
+}
+
 body {
   background: var(--background);
   color: var(--foreground);
@@ -30,12 +35,12 @@ button:disabled {
   cursor: default;
 }
 
-/* iOS zooms into inputs smaller than 16px; keep them at 16px on phones. */
+/* iOS zooms into inputs smaller than 16px; keep them at least 16px on phones (they grow with the rest on an iPhone). */
 @media (max-width: 767px) {
   input,
   textarea,
   select {
-    font-size: 16px !important;
+    font-size: max(16px, 1rem) !important;
   }
 }
 

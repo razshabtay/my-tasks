@@ -257,7 +257,7 @@ function ItemView({
           ✕
         </button>
       </div>
-      <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-slate-900">{item.text}</p>
+      <p className="whitespace-pre-wrap text-[0.9375rem] leading-relaxed text-slate-900">{item.text}</p>
       {item.added.length > 0 && (
         <div className="mt-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
           <div className="font-semibold">✓ נוספו משימות</div>
