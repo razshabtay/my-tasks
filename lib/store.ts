@@ -13,7 +13,7 @@ import {
   type PriorityOrder,
 } from "./priority";
 import { advanceRecurring } from "./recurrence";
-import type { Attachment, Priority, Repeat, Setting, Space, Status, SyncPayload, Task } from "./types";
+import type { Attachment, Priority, Repeat, Setting, Space, Status, Subtask, SyncPayload, Task } from "./types";
 
 /* ------------------------------------------------------------------ state */
 
@@ -72,9 +72,10 @@ export function useAppState(): AppState {
 
 /** Records saved by an older app version only have the single `priority`; give them the `priorities` list instead. */
 function normalizeTask(t: Task): Task {
-  if (Array.isArray(t.priorities) && t.priority === undefined) return t;
+  // an older record (or one pulled from the server) may have no checklist yet
+  if (Array.isArray(t.priorities) && t.priority === undefined && Array.isArray(t.subtasks)) return t;
   const { priority, ...rest } = t;
-  return { ...rest, priorities: normalizePriorities(t.priorities, priority) };
+  return { ...rest, priorities: normalizePriorities(t.priorities, priority), subtasks: Array.isArray(t.subtasks) ? t.subtasks : [] };
 }
 
 const now = () => Date.now();
@@ -415,6 +416,7 @@ export interface NewTask {
   status?: Status;
   due_date?: string | null;
   note?: string;
+  subtasks?: Subtask[];
   labels?: string[];
   repeat?: Repeat | null;
 }
@@ -431,6 +433,7 @@ export function createTask(input: NewTask, id?: string): Task {
     done_at: null,
     due_date: input.due_date ?? null,
     note: input.note ?? "",
+    subtasks: input.subtasks ?? [],
     labels: input.labels ?? [],
     repeat: input.repeat ?? null,
     repeat_count: 0,
@@ -446,7 +449,7 @@ export function createTask(input: NewTask, id?: string): Task {
 }
 
 export type TaskPatch = Partial<
-  Pick<Task, "space_id" | "title" | "priorities" | "status" | "due_date" | "note" | "labels" | "repeat" | "done" | "done_at" | "repeat_count" | "deleted" | "sort">
+  Pick<Task, "space_id" | "title" | "priorities" | "status" | "due_date" | "note" | "subtasks" | "labels" | "repeat" | "done" | "done_at" | "repeat_count" | "deleted" | "sort">
 >;
 
 export function updateTask(id: string, patch: TaskPatch): Task | undefined {

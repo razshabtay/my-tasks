@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
-import { PRIORITIES_SQL, query, transaction } from "./db";
-import { sanitizeAttachment, sanitizeSetting, sanitizeSpace, sanitizeTask } from "./validate";
+import { PRIORITIES_SQL, SUBTASKS_SQL, query, transaction } from "./db";
+import { sanitizeAttachment, sanitizeSetting, sanitizeSpace, sanitizeTask, type IncomingTask } from "./validate";
 import type { Attachment, Setting, Space, SyncPayload, Task } from "./types";
 
 const MAX_BATCH = 2000;
@@ -8,7 +8,7 @@ const MAX_BATCH = 2000;
 /** Last-write-wins upserts. A row is only overwritten by an incoming row that is at least as new. */
 export async function applyChanges(payload: SyncPayload): Promise<void> {
   const spaces = (payload.spaces ?? []).slice(0, MAX_BATCH).map(sanitizeSpace).filter((x): x is Space => !!x);
-  const tasks = (payload.tasks ?? []).slice(0, MAX_BATCH).map(sanitizeTask).filter((x): x is Task => !!x);
+  const tasks = (payload.tasks ?? []).slice(0, MAX_BATCH).map(sanitizeTask).filter((x): x is IncomingTask => !!x);
   const attachments = (payload.attachments ?? [])
     .slice(0, MAX_BATCH)
     .map(sanitizeAttachment)
@@ -30,10 +30,10 @@ export async function applyChanges(payload: SyncPayload): Promise<void> {
     for (const t of tasks) {
       await c.query(
         `INSERT INTO tasks (id, space_id, title, priority, status, done, done_at, due_date, note, labels, repeat,
-           repeat_count, sort, created_at, updated_at, deleted, priorities)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12,$13,$14,$15,$16,$17::jsonb)
+           repeat_count, sort, created_at, updated_at, deleted, priorities, subtasks)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12,$13,$14,$15,$16,$17::jsonb,$18::jsonb)
          ON CONFLICT (id) DO UPDATE SET space_id=EXCLUDED.space_id, title=EXCLUDED.title, priority=EXCLUDED.priority,
-           priorities=EXCLUDED.priorities, status=EXCLUDED.status, done=EXCLUDED.done, done_at=EXCLUDED.done_at, due_date=EXCLUDED.due_date,
+           priorities=EXCLUDED.priorities, subtasks=COALESCE(EXCLUDED.subtasks, tasks.subtasks), status=EXCLUDED.status, done=EXCLUDED.done, done_at=EXCLUDED.done_at, due_date=EXCLUDED.due_date,
            note=EXCLUDED.note, labels=EXCLUDED.labels, repeat=EXCLUDED.repeat, repeat_count=EXCLUDED.repeat_count,
            sort=EXCLUDED.sort, updated_at=EXCLUDED.updated_at, deleted=EXCLUDED.deleted, seq=nextval('sync_seq')
          WHERE tasks.updated_at <= EXCLUDED.updated_at`,
@@ -55,6 +55,7 @@ export async function applyChanges(payload: SyncPayload): Promise<void> {
           t.updated_at,
           t.deleted,
           JSON.stringify(t.priorities),
+          t.subtasks ? JSON.stringify(t.subtasks) : null,
         ],
       );
     }
@@ -93,7 +94,7 @@ export async function pullChanges(since: number): Promise<PullResult> {
       [since],
     ),
     query<Task & { seq: number }>(
-      `SELECT id,space_id,title,priority,${PRIORITIES_SQL} AS priorities,status,done,done_at,due_date,note,labels,repeat,repeat_count,sort,
+      `SELECT id,space_id,title,priority,${PRIORITIES_SQL} AS priorities,${SUBTASKS_SQL} AS subtasks,status,done,done_at,due_date,note,labels,repeat,repeat_count,sort,
               created_at,updated_at,deleted,seq FROM tasks WHERE seq > $1 ORDER BY seq`,
       [since],
     ),

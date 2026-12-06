@@ -16,6 +16,7 @@ function task(p: Partial<Task>): Task {
     done_at: null,
     due_date: null,
     note: "",
+    subtasks: [],
     labels: [],
     repeat: null,
     repeat_count: 0,

@@ -186,7 +186,7 @@ export function AppShell() {
           <span className="text-sm font-semibold">סוכן</span>
         </button>
       )}
-      <AgentChat open={agentOpen} onClose={() => setAgentOpen(false)} route={route} />
+      <AgentChat open={agentOpen} onClose={() => setAgentOpen(false)} />
 
       {editor && (editor.kind === "task-new" || editor.kind === "task-edit") && (
         <TaskSheet key={editor.kind === "task-edit" ? editor.id : "new"} target={editor} />

@@ -4,6 +4,7 @@ import { formatDue } from "@/lib/dates";
 import { NO_PRIORITY_COLOR } from "@/lib/priority";
 import { describeRepeat } from "@/lib/recurrence";
 import { restoreTask, toggleComplete, useAppState, usePriorities } from "@/lib/store";
+import { subtaskProgress } from "@/lib/subtasks";
 import type { Task } from "@/lib/types";
 import { cn, useUI } from "./ui";
 
@@ -35,6 +36,8 @@ export function TaskRow({
   const prios = task.priorities.flatMap((id) => order.byId.get(id) ?? []);
   const space = showSpace ? app.spaces.find((s) => s.id === task.space_id) : undefined;
   const photos = app.attachments.filter((a) => a.task_id === task.id && !a.deleted).length;
+  const steps = subtaskProgress(task.subtasks);
+  const stepsLabel = steps ? `${steps.done}/${steps.total}` : "";
 
   function onCheck() {
     const res = toggleComplete(task.id, today);
@@ -79,6 +82,11 @@ export function TaskRow({
               </span>
             )}
             {task.note && <span className="text-slate-400">≡</span>}
+            {steps && (
+              <span className={steps.done === steps.total ? "text-emerald-600" : "text-slate-500"} title="תת-משימות שהושלמו">
+                ☑ {stepsLabel}
+              </span>
+            )}
             {photos > 0 && <span>📎 {photos}</span>}
             <span className="ms-auto flex shrink-0 items-center gap-0.5" aria-hidden>
               {(prios.length ? prios.map((d) => d.color) : [NO_PRIORITY_COLOR]).map((c, i) => (
@@ -135,6 +143,14 @@ export function TaskRow({
           )}
           {prios.length > 1 &&
             prios.map((d) => <span key={d.id} className="h-2.5 w-2.5 rounded-full" style={{ background: d.color }} title={d.name} />)}
+          {steps && (
+            <span
+              className={cn("rounded-full px-2 py-0.5", steps.done === steps.total ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600")}
+              title="תת-משימות שהושלמו"
+            >
+              ☑ {stepsLabel}
+            </span>
+          )}
           {photos > 0 && <span className="text-slate-500">📎 {photos}</span>}
           {task.note && !task.done && <span className="text-slate-400">≡</span>}
           {task.labels.map((l) => (

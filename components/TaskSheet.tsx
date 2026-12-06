@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { addDays } from "@/lib/dates";
 import { followDueChange } from "@/lib/recurrence";
 import {
@@ -14,16 +14,24 @@ import {
   useAppState,
   usePriorities,
 } from "@/lib/store";
-import type { Priority, Repeat } from "@/lib/types";
+import type { Priority, Repeat, Subtask } from "@/lib/types";
 import { PENDING_TITLE } from "@/lib/voice";
 import { Attachments } from "./Attachments";
 import { Field, Modal } from "./Modal";
 import { PrioritySheet } from "./PrioritySheet";
 import { RepeatPicker } from "./RepeatPicker";
+import { SubtaskList } from "./SubtaskList";
 import { VoiceButton } from "./VoiceButton";
 import { cn, useUI, type EditorTarget } from "./ui";
 
 type Target = Extract<EditorTarget, { kind: "task-new" } | { kind: "task-edit" }>;
+
+/** Writes the checklist of an existing task to the store when it changed (empty lines are dropped). */
+function persistSubtasks(id: string | undefined, dirty: MutableRefObject<boolean>, list: MutableRefObject<Subtask[]>) {
+  if (!id || !dirty.current) return;
+  dirty.current = false;
+  updateTask(id, { subtasks: list.current.filter((s) => s.title.trim()) });
+}
 
 export function TaskSheet({ target }: { target: Target }) {
   const app = useAppState();
@@ -39,6 +47,10 @@ export function TaskSheet({ target }: { target: Target }) {
   const [managePriorities, setManagePriorities] = useState(false);
   const [due, setDue] = useState<string | null>(existing?.due_date ?? (target.kind === "task-new" ? target.due : undefined) ?? null);
   const [note, setNote] = useState(existing?.note ?? "");
+  const [subs, setSubs] = useState<Subtask[]>(existing?.subtasks ?? []);
+  const subsRef = useRef(subs);
+  const subsDirty = useRef(false);
+  const taskId = useRef(existing?.id);
   const [labels, setLabels] = useState<string[]>(existing?.labels ?? []);
   const [labelDraft, setLabelDraft] = useState("");
   const [repeat, setRepeat] = useState<Repeat | null>(existing?.repeat ?? null);
@@ -49,6 +61,33 @@ export function TaskSheet({ target }: { target: Target }) {
   useEffect(() => {
     if (target.kind === "task-edit" && !existing) closeEditor();
   }, [target.kind, existing, closeEditor]);
+
+  // An existing task keeps its checklist up to date as you tick and type, like a checklist app, without waiting for "שמור".
+  useEffect(() => {
+    if (!subsDirty.current || !taskId.current) return;
+    const timer = setTimeout(() => persistSubtasks(taskId.current, subsDirty, subsRef), 400);
+    return () => clearTimeout(timer);
+  }, [subs]);
+  useEffect(
+    () => () => {
+      persistSubtasks(taskId.current, subsDirty, subsRef);
+    },
+    [],
+  );
+
+  function changeSubs(next: Subtask[]) {
+    subsRef.current = next;
+    subsDirty.current = true;
+    setSubs(next);
+  }
+
+  function reopen() {
+    if (!existing) return;
+    const before = existing;
+    updateTask(existing.id, { done: false, done_at: null });
+    closeEditor();
+    toast("המשימה חזרה לרשימת הפתוחות", { label: "ביטול", run: () => restoreTask(before) });
+  }
 
   function cancel() {
     if (target.kind === "task-new") attachmentsOf(draftId).forEach((a) => deleteAttachment(a.id));
@@ -83,9 +122,11 @@ export function TaskSheet({ target }: { target: Target }) {
       priorities,
       due_date: due,
       note,
+      subtasks: subs.filter((s) => s.title.trim()),
       labels,
       repeat: due ? repeat : null,
     };
+    subsDirty.current = false; // saved right here with everything else
     if (existing) updateTask(existing.id, values);
     else createTask(values, draftId);
     closeEditor();
@@ -110,6 +151,18 @@ export function TaskSheet({ target }: { target: Target }) {
   return (
     <>
     <Modal title={existing ? "עריכת משימה" : "משימה חדשה"} onClose={cancel}>
+      {existing?.done && (
+        <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5">
+          <span className="text-sm font-medium text-emerald-800">✓ המשימה סומנה כבוצעה</span>
+          <button
+            type="button"
+            onClick={reopen}
+            className="shrink-0 rounded-lg bg-white px-3 py-2 text-sm font-semibold text-emerald-800 shadow-sm ring-1 ring-emerald-300 active:scale-95"
+          >
+            ↩ החזר למשימות פתוחות
+          </button>
+        </div>
+      )}
       <div className="mb-4 flex items-start gap-2">
         <textarea
           autoFocus={!existing}
@@ -233,6 +286,10 @@ export function TaskSheet({ target }: { target: Target }) {
             onText={(t) => setNote((cur) => (cur.trim() ? `${cur.trim()}\n${t}` : t))}
           />
         </div>
+      </Field>
+
+      <Field label="תת-משימות">
+        <SubtaskList items={subs} onChange={changeSubs} />
       </Field>
 
       <Field label="תמונות">

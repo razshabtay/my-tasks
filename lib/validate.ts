@@ -1,7 +1,11 @@
 import { isDateStr } from "./dates";
 import { legacyPriority, normalizePriorities } from "./priority";
 import { normalizeRepeat } from "./recurrence";
-import type { Attachment, Setting, Space, Task } from "./types";
+import { cleanSubtasks } from "./subtasks";
+import type { Attachment, Setting, Space, Subtask, Task } from "./types";
+
+/** A task as it arrives from a device. `subtasks` is null when the sender did not include the field (an older app version). */
+export type IncomingTask = Omit<Task, "subtasks"> & { subtasks: Subtask[] | null };
 
 const str = (x: unknown, max: number, fallback = ""): string =>
   typeof x === "string" ? x.slice(0, max) : fallback;
@@ -24,7 +28,7 @@ export function sanitizeSpace(x: unknown): Space | null {
   };
 }
 
-export function sanitizeTask(x: unknown): Task | null {
+export function sanitizeTask(x: unknown): IncomingTask | null {
   const o = x as Partial<Task> | null;
   if (!o || !idOk(o.id) || !idOk(o.space_id)) return null;
   const title = str(o.title, 500).trim();
@@ -43,6 +47,7 @@ export function sanitizeTask(x: unknown): Task | null {
     done_at: o.done_at == null ? null : num(o.done_at, now),
     due_date: isDateStr(o.due_date) ? o.due_date : null,
     note: str(o.note, 20_000),
+    subtasks: Array.isArray(o.subtasks) ? cleanSubtasks(o.subtasks) : null,
     labels: Array.isArray(o.labels)
       ? o.labels.filter((l): l is string => typeof l === "string").map((l) => l.slice(0, 40)).slice(0, 20)
       : [],

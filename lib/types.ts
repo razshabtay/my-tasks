@@ -32,6 +32,13 @@ export interface Space {
   deleted: boolean;
 }
 
+/** One line of the checklist inside a task. */
+export interface Subtask {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
 export interface Task {
   id: string;
   space_id: string;
@@ -46,6 +53,8 @@ export interface Task {
   /** YYYY-MM-DD, or null = no due date */
   due_date: string | null;
   note: string;
+  /** the checklist of small steps inside the task, in the order shown */
+  subtasks: Subtask[];
   labels: string[];
   repeat: Repeat | null;
   /** how many occurrences of a recurring task were completed so far */

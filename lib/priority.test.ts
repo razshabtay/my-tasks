@@ -21,6 +21,7 @@ function task(id: string, priorities: string[], sort = 0, due: string | null = "
     done_at: null,
     due_date: due,
     note: "",
+    subtasks: [],
     labels: [],
     repeat: null,
     repeat_count: 0,

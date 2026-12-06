@@ -164,6 +164,7 @@ export function toolDefs(order: PriorityOrder, source: "app" | "grok" = "app") {
                   priorities: { type: "array", items: { type: "string" }, description: priorityDesc(order) },
                   due_date: { type: "string", description: "YYYY-MM-DD" },
                   note: { type: "string" },
+                  subtasks: { type: "array", items: { type: "string" }, description: "A checklist inside the task: one short line per small step (up to 30). Use it for shopping lists and steps of one job." },
                   labels: { type: "array", items: { type: "string" } },
                   repeat: REPEAT,
                 },
@@ -398,6 +399,9 @@ async function plan(name: string, args: Record<string, unknown>, ctx: AgentCtx):
           status: "todo" as Status,
           due_date: isDateStr(item.due_date) ? item.due_date : null,
           note: typeof item.note === "string" ? item.note.slice(0, 20_000) : "",
+          subtasks: Array.isArray(item.subtasks)
+            ? item.subtasks.filter((s): s is string => typeof s === "string" && s.trim() !== "").map((s) => s.trim().slice(0, 300)).slice(0, 30)
+            : [],
           labels: [
             ...(Array.isArray(item.labels) ? item.labels.filter((l): l is string => typeof l === "string").slice(0, 10) : []),
             ...(ctx.source === "grok" ? ["בוטי"] : []),

@@ -1,19 +1,25 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useOnline, type Route } from "@/lib/hooks";
+import {
+  isStale,
+  loadChats,
+  removeChat,
+  saveChats,
+  settleCards,
+  titleOf,
+  upsertChat,
+  whenLabel,
+  type Chat,
+  type ChatMessage,
+} from "@/lib/agent-chats";
+import { useOnline } from "@/lib/hooks";
 import { activeSpaces, syncNow, useAppState } from "@/lib/store";
 import { VoiceButton } from "./VoiceButton";
 import { PendingCardView, decideCard, readPin, savePin, type PendingCard } from "./pending";
 import { cn, useUI } from "./ui";
 
-interface Msg {
-  id: number;
-  role: "user" | "assistant";
-  text: string;
-  kind?: "error";
-  cards?: PendingCard[];
-}
+type Msg = ChatMessage;
 
 interface AgentStatus {
   pinSet: boolean;
@@ -31,32 +37,106 @@ function plain(s: string): string {
   return s.replace(/\*\*(.+?)\*\*/g, "$1").replace(/^#{1,6}\s+/gm, "").replace(/^\s*[*]\s+/gm, "- ");
 }
 
-export function AgentChat({ open, onClose, route }: { open: boolean; onClose: () => void; route: Route }) {
+const noop = () => {};
+
+/** The conversation bubbles (and the approval cards inside them). */
+function Bubbles({
+  messages,
+  hasPin,
+  onDecide,
+}: {
+  messages: Msg[];
+  hasPin: boolean;
+  onDecide?: (msgId: number, card: PendingCard, approve: boolean, pin?: string) => void;
+}) {
+  return (
+    <>
+      {messages.map((m) => (
+        <div key={m.id} className={cn("flex flex-col gap-2", m.role === "user" ? "items-start" : "items-end")}>
+          {m.text && (
+            <div
+              className={cn(
+                "max-w-[88%] whitespace-pre-wrap rounded-2xl px-3.5 py-2 text-[15px] leading-relaxed",
+                m.role === "user"
+                  ? "rounded-es-sm bg-indigo-600 text-white"
+                  : m.kind === "error"
+                    ? "rounded-ee-sm bg-red-50 text-red-800"
+                    : "rounded-ee-sm bg-slate-100 text-slate-900",
+              )}
+            >
+              {m.text}
+            </div>
+          )}
+          {m.cards?.map((c) => (
+            <PendingCardView
+              key={c.id}
+              card={c}
+              storedPin={hasPin}
+              onApprove={(pin) => (onDecide ?? noop)(m.id, c, true, pin)}
+              onReject={() => (onDecide ?? noop)(m.id, c, false)}
+            />
+          ))}
+        </div>
+      ))}
+    </>
+  );
+}
+
+function TabButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={active}
+      onClick={onClick}
+      className={cn(
+        "flex-1 rounded-lg px-3 py-2 text-sm font-semibold transition",
+        active ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function AgentChat({ open, onClose }: { open: boolean; onClose: () => void }) {
   const app = useAppState();
   const online = useOnline();
   const { today, toast } = useUI();
   const spaces = useMemo(() => activeSpaces(app), [app]);
 
-  const [messages, setMessages] = useState<Msg[]>([]);
+  // AgentChat is only ever rendered on the client (AppShell waits for the local store), so reading localStorage here is safe.
+  // The conversation that was open last stays open for a while; after a long pause the agent opens clean.
+  const [initial] = useState(() => {
+    const all = loadChats();
+    const resume = all[0] && !isStale(all[0]) ? all[0] : null;
+    return { resume, rest: resume ? all.slice(1) : all, now: Date.now() };
+  });
+  /** the conversations other than the one on screen */
+  const [archive, setArchive] = useState<Chat[]>(initial.rest);
+  const [current, setCurrent] = useState<{ id: string; started: number }>(() =>
+    initial.resume ? { id: initial.resume.id, started: initial.resume.started } : { id: crypto.randomUUID(), started: Date.now() },
+  );
+  const [messages, setMessages] = useState<Msg[]>(initial.resume?.messages ?? []);
+  const lastActivity = useRef(initial.resume?.updated ?? initial.now);
+  const [tab, setTab] = useState<"now" | "history">("now");
+  const [viewingId, setViewingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [scopePanel, setScopePanel] = useState(false);
   const [connPanel, setConnPanel] = useState(false);
   const [status, setStatus] = useState<AgentStatus | null>(null);
   const [pinDraft, setPinDraft] = useState("");
-  // AgentChat is only ever rendered on the client (AppShell waits for the local store), so reading localStorage here is safe
   const [hasPin, setHasPin] = useState(() => readPin() !== "");
-  const nextId = useRef(1);
+  const nextId = useRef(messages.reduce((mx, m) => Math.max(mx, m.id), 0) + 1);
   const scroller = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  // The chosen scope belongs to the screen it was chosen on; moving elsewhere goes back to automatic.
-  const routeKey = route.name === "space" ? `s:${route.id}` : "dash";
-  const [override, setOverride] = useState<{ key: string; ids: string[] } | null>(null);
-  const activeOverride = override && override.key === routeKey ? override.ids : null;
+  // The agent works on every space unless you narrow it down here, and a new conversation starts with all of them again.
+  const [override, setOverride] = useState<string[] | null>(null);
   const spaceIds = spaces.map((s) => s.id);
-  const autoIds = route.name === "space" && spaceIds.includes(route.id) ? [route.id] : spaceIds;
-  const scopeIds = (activeOverride ?? autoIds).filter((id) => spaceIds.includes(id));
+  const scopeIds = (override ?? spaceIds).filter((id) => spaceIds.includes(id));
   const allSelected = scopeIds.length === spaceIds.length;
   const scopeLabel = allSelected
     ? "כל המרחבים"
@@ -70,8 +150,68 @@ export function AgentChat({ open, onClose, route }: { open: boolean; onClose: ()
       if (cur.size === 1) return; // always at least one
       cur.delete(id);
     } else cur.add(id);
-    setOverride({ key: routeKey, ids: spaceIds.filter((x) => cur.has(x)) });
+    setOverride(spaceIds.filter((x) => cur.has(x)));
   }
+
+  function snapshot(): Chat {
+    return { id: current.id, started: current.started, updated: lastActivity.current, messages };
+  }
+
+  // remember the conversation as it grows (on this device only)
+  useEffect(() => {
+    if (messages.length) lastActivity.current = Date.now();
+  }, [messages]);
+  useEffect(() => {
+    saveChats(messages.length ? upsertChat(archive, { id: current.id, started: current.started, updated: lastActivity.current, messages }) : archive);
+  }, [messages, current, archive]);
+
+  function startNewChat() {
+    if (busy) return;
+    if (messages.length) setArchive((prev) => upsertChat(prev, snapshot()));
+    setCurrent({ id: crypto.randomUUID(), started: Date.now() });
+    lastActivity.current = Date.now();
+    setMessages([]);
+    nextId.current = 1;
+    setInput("");
+    setOverride(null);
+    setScopePanel(false);
+    setTab("now");
+    setViewingId(null);
+  }
+
+  function continueChat(chat: Chat) {
+    if (busy) return;
+    const settled = settleCards(chat);
+    setArchive((prev) => removeChat(messages.length ? upsertChat(prev, snapshot()) : prev, chat.id));
+    setCurrent({ id: settled.id, started: settled.started });
+    lastActivity.current = Date.now();
+    setMessages(settled.messages);
+    nextId.current = settled.messages.reduce((mx, m) => Math.max(mx, m.id), 0) + 1;
+    setOverride(null);
+    setTab("now");
+    setViewingId(null);
+  }
+
+  function deleteChat(id: string) {
+    setArchive((prev) => removeChat(prev, id));
+    setConfirmDeleteId(null);
+    setViewingId(null);
+  }
+
+  // opening the agent: the current conversation, or a clean one after a long pause
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    if (open && !wasOpen.current) {
+      setTab("now");
+      setViewingId(null);
+      setConfirmDeleteId(null);
+      // a reaction to the agent being opened, not something that can be worked out while rendering
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (messages.length && isStale(snapshot()) && !busy) startNewChat();
+    }
+    wasOpen.current = open;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   // status of the external abilities, loaded when the chat opens
   useEffect(() => {
@@ -98,15 +238,15 @@ export function AgentChat({ open, onClose, route }: { open: boolean; onClose: ()
 
   useEffect(() => {
     const el = scroller.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [messages, busy, open]);
+    if (el) el.scrollTop = viewingId || tab === "history" ? 0 : el.scrollHeight;
+  }, [messages, busy, open, tab, viewingId]);
 
   useEffect(() => {
     const el = inputRef.current;
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
-  }, [input, open]);
+  }, [input, open, tab]);
 
   function addMsg(m: Omit<Msg, "id">): number {
     const id = nextId.current++;
@@ -210,6 +350,10 @@ export function AgentChat({ open, onClose, route }: { open: boolean; onClose: ()
     <span className={cn("font-medium", ok ? "text-emerald-700" : "text-slate-500")}>{ok === null ? "…" : ok ? okText : offText}</span>
   );
 
+  const previous = archive.filter((c) => c.messages.length > 0);
+  const viewing = viewingId ? previous.find((c) => c.id === viewingId) ?? null : null;
+  const showNow = tab === "now";
+
   return (
     <section
       aria-label="הסוכן"
@@ -225,7 +369,17 @@ export function AgentChat({ open, onClose, route }: { open: boolean; onClose: ()
             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-indigo-600 to-violet-600 text-white">✨</span>
             הסוכן
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
+            {showNow && messages.length > 0 && (
+              <button
+                type="button"
+                onClick={startNewChat}
+                disabled={busy}
+                className="h-10 rounded-full border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              >
+                ＋ שיחה חדשה
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -233,31 +387,60 @@ export function AgentChat({ open, onClose, route }: { open: boolean; onClose: ()
                 setScopePanel(false);
               }}
               aria-label="חיבורים"
-              className={cn("h-9 w-9 rounded-full text-lg", connPanel ? "bg-slate-200" : "hover:bg-slate-100")}
+              className={cn("h-10 w-10 rounded-full text-xl", connPanel ? "bg-slate-200" : "hover:bg-slate-100")}
             >
               ⚙
             </button>
-            <button type="button" onClick={onClose} aria-label="סגור" className="h-9 w-9 rounded-full text-lg hover:bg-slate-100">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="סגור"
+              className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-3xl leading-none text-slate-700 hover:bg-slate-200 active:scale-95"
+            >
               ✕
             </button>
           </div>
         </div>
-        <div className="px-4 pb-2.5">
-          <button
-            type="button"
+
+        <div role="tablist" className="mx-4 mb-2.5 flex gap-1 rounded-xl bg-slate-100 p-1">
+          <TabButton
+            active={showNow}
             onClick={() => {
-              setScopePanel((v) => !v);
-              setConnPanel(false);
+              setTab("now");
+              setViewingId(null);
             }}
-            className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-slate-300 bg-slate-50 px-3 py-1 text-sm"
           >
-            <span className="text-slate-500">עובד על:</span>
-            <span className="truncate font-semibold text-slate-900">{scopeLabel}</span>
-            <span className="text-xs text-slate-400">{scopePanel ? "▴" : "▾"}</span>
-          </button>
+            שיחה נוכחית
+          </TabButton>
+          <TabButton
+            active={!showNow}
+            onClick={() => {
+              setTab("history");
+              setScopePanel(false);
+            }}
+          >
+            שיחות קודמות{previous.length > 0 ? ` (${previous.length})` : ""}
+          </TabButton>
         </div>
 
-        {scopePanel && (
+        {showNow && (
+          <div className="px-4 pb-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                setScopePanel((v) => !v);
+                setConnPanel(false);
+              }}
+              className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-slate-300 bg-slate-50 px-3 py-1 text-sm"
+            >
+              <span className="text-slate-500">עובד על:</span>
+              <span className="truncate font-semibold text-slate-900">{scopeLabel}</span>
+              <span className="text-xs text-slate-400">{scopePanel ? "▴" : "▾"}</span>
+            </button>
+          </div>
+        )}
+
+        {showNow && scopePanel && (
           <div className="border-t border-slate-100 bg-slate-50 px-4 py-3">
             <div className="mb-2 flex flex-wrap gap-2">
               {spaces.map((s) => {
@@ -280,14 +463,11 @@ export function AgentChat({ open, onClose, route }: { open: boolean; onClose: ()
               })}
             </div>
             <div className="flex gap-3 text-sm">
-              <button type="button" className="font-semibold text-indigo-700" onClick={() => setOverride({ key: routeKey, ids: spaceIds })}>
+              <button type="button" className="font-semibold text-indigo-700" onClick={() => setOverride(null)}>
                 כל המרחבים
               </button>
-              <button type="button" className="text-slate-600" onClick={() => setOverride(null)}>
-                אוטומטי (לפי המסך)
-              </button>
             </div>
-            <p className="mt-2 text-xs text-slate-500">הסוכן רואה ומשנה רק משימות במרחבים שמסומנים כאן.</p>
+            <p className="mt-2 text-xs text-slate-500">הסוכן רואה ומשנה רק משימות במרחבים שמסומנים כאן. כל שיחה חדשה מתחילה עם כל המרחבים.</p>
           </div>
         )}
 
@@ -353,104 +533,152 @@ export function AgentChat({ open, onClose, route }: { open: boolean; onClose: ()
       </header>
 
       <div ref={scroller} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
-        {messages.length === 0 && (
-          <div className="space-y-3 pt-4 text-center">
-            <p className="text-slate-600">אפשר לבקש ממני לקרוא, להוסיף, לעדכן ולמחוק משימות. גם בקול 🎤</p>
-            <div className="flex flex-wrap justify-center gap-2">
-              {SUGGESTIONS.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  disabled={!online || busy}
-                  onClick={() => void send(s)}
-                  className="rounded-full border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 disabled:opacity-50"
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {messages.map((m) => (
-          <div key={m.id} className={cn("flex flex-col gap-2", m.role === "user" ? "items-start" : "items-end")}>
-            {m.text && (
-              <div
-                className={cn(
-                  "max-w-[88%] whitespace-pre-wrap rounded-2xl px-3.5 py-2 text-[15px] leading-relaxed",
-                  m.role === "user"
-                    ? "rounded-es-sm bg-indigo-600 text-white"
-                    : m.kind === "error"
-                      ? "rounded-ee-sm bg-red-50 text-red-800"
-                      : "rounded-ee-sm bg-slate-100 text-slate-900",
-                )}
-              >
-                {m.text}
+        {showNow && (
+          <>
+            {messages.length === 0 && (
+              <div className="space-y-3 pt-4 text-center">
+                <p className="text-slate-600">אפשר לבקש ממני לקרוא, להוסיף, לעדכן ולמחוק משימות. גם בקול 🎤</p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  {SUGGESTIONS.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      disabled={!online || busy}
+                      onClick={() => void send(s)}
+                      className="rounded-full border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 disabled:opacity-50"
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
-            {m.cards?.map((c) => (
-              <PendingCardView
-                key={c.id}
-                card={c}
-                storedPin={hasPin}
-                onApprove={(pin) => void decide(m.id, c, true, pin)}
-                onReject={() => void decide(m.id, c, false)}
-              />
-            ))}
-          </div>
-        ))}
 
-        {busy && (
-          <div className="flex justify-end">
-            <div className="rounded-2xl rounded-ee-sm bg-slate-100 px-4 py-2 text-slate-500">
-              <span className="animate-pulse">חושב…</span>
+            <Bubbles messages={messages} hasPin={hasPin} onDecide={(id, card, approve, pin) => void decide(id, card, approve, pin)} />
+
+            {busy && (
+              <div className="flex justify-end">
+                <div className="rounded-2xl rounded-ee-sm bg-slate-100 px-4 py-2 text-slate-500">
+                  <span className="animate-pulse">חושב…</span>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        {!showNow && !viewing && (
+          <>
+            {previous.length === 0 && (
+              <p className="pt-8 text-center text-slate-500">עוד אין שיחות קודמות. כשתתחיל שיחה חדשה, הקודמת תישמר כאן.</p>
+            )}
+            <ul className="space-y-2">
+              {previous.map((c) => (
+                <li key={c.id}>
+                  <button
+                    type="button"
+                    onClick={() => setViewingId(c.id)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-start hover:bg-slate-50"
+                  >
+                    <div className="truncate font-medium text-slate-900">{titleOf(c)}</div>
+                    <div className="mt-0.5 text-xs text-slate-500">
+                      {whenLabel(c.updated)} · {c.messages.length} הודעות
+                    </div>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <p className="pt-2 text-center text-xs text-slate-400">השיחות נשמרות במכשיר הזה בלבד.</p>
+          </>
+        )}
+
+        {!showNow && viewing && (
+          <>
+            <div className="flex items-center justify-between gap-2">
+              <button type="button" onClick={() => setViewingId(null)} className="rounded-lg px-2 py-1.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">
+                › חזרה לרשימה
+              </button>
+              <span className="text-xs text-slate-500">{whenLabel(viewing.updated)}</span>
             </div>
-          </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => continueChat(viewing)}
+                disabled={busy}
+                className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              >
+                המשך שיחה זו
+              </button>
+              {confirmDeleteId === viewing.id ? (
+                <span className="flex items-center gap-1.5 text-sm">
+                  <span className="text-slate-500">למחוק?</span>
+                  <button type="button" onClick={() => deleteChat(viewing.id)} className="rounded-lg bg-red-600 px-3 py-1.5 text-white">
+                    כן
+                  </button>
+                  <button type="button" onClick={() => setConfirmDeleteId(null)} className="rounded-lg border border-slate-300 px-3 py-1.5">
+                    לא
+                  </button>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteId(viewing.id)}
+                  className="rounded-xl border border-red-200 px-4 py-2 text-sm text-red-600"
+                >
+                  מחק שיחה
+                </button>
+              )}
+            </div>
+            <div className="space-y-3 border-t border-slate-100 pt-3">
+              <Bubbles messages={viewing.messages} hasPin={hasPin} />
+            </div>
+          </>
         )}
       </div>
 
-      <footer className="border-t border-slate-200 bg-white px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
-        {!online && <p className="pb-1.5 text-center text-xs text-amber-700">אין חיבור. הסוכן עובד רק כשיש אינטרנט, שאר האפליקציה ממשיכה לעבוד.</p>}
-        <form
-          className="flex items-end gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void send(input);
-          }}
-        >
-          <VoiceButton
-            onText={(t) => {
-              setInput((cur) => (cur ? `${cur} ${t}` : t));
-              inputRef.current?.focus();
+      {showNow && (
+        <footer className="border-t border-slate-200 bg-white px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+          {!online && <p className="pb-1.5 text-center text-xs text-amber-700">אין חיבור. הסוכן עובד רק כשיש אינטרנט, שאר האפליקציה ממשיכה לעבוד.</p>}
+          <form
+            className="flex items-end gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void send(input);
             }}
-            label="הקלטה לסוכן"
-            className="h-11 w-11 shrink-0"
-          />
-          <textarea
-            ref={inputRef}
-            value={input}
-            rows={1}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && window.matchMedia("(min-width: 768px)").matches) {
-                e.preventDefault();
-                void send(input);
-              }
-            }}
-            placeholder="כתוב או הקלט בקשה…"
-            enterKeyHint="send"
-            className="max-h-36 min-h-11 flex-1 resize-none rounded-2xl border border-slate-300 bg-white px-3.5 py-2.5 text-base leading-snug outline-none focus:border-indigo-500"
-          />
-          <button
-            type="submit"
-            disabled={!input.trim() || busy || !online}
-            aria-label="שלח"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-lg text-white disabled:opacity-40"
           >
-            <span className="inline-block -scale-x-100">➤</span>
-          </button>
-        </form>
-      </footer>
+            <VoiceButton
+              onText={(t) => {
+                setInput((cur) => (cur ? `${cur} ${t}` : t));
+                inputRef.current?.focus();
+              }}
+              label="הקלטה לסוכן"
+              className="h-11 w-11 shrink-0"
+            />
+            <textarea
+              ref={inputRef}
+              value={input}
+              rows={1}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && window.matchMedia("(min-width: 768px)").matches) {
+                  e.preventDefault();
+                  void send(input);
+                }
+              }}
+              placeholder="כתוב או הקלט בקשה…"
+              enterKeyHint="send"
+              className="max-h-36 min-h-11 flex-1 resize-none rounded-2xl border border-slate-300 bg-white px-3.5 py-2.5 text-base leading-snug outline-none focus:border-indigo-500"
+            />
+            <button
+              type="submit"
+              disabled={!input.trim() || busy || !online}
+              aria-label="שלח"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-lg text-white disabled:opacity-40"
+            >
+              <span className="inline-block -scale-x-100">➤</span>
+            </button>
+          </form>
+        </footer>
+      )}
     </section>
   );
 }

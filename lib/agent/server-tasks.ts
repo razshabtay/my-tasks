@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { addDays, isDateStr } from "../dates";
-import { PRIORITIES_SQL, query, transaction } from "../db";
+import { PRIORITIES_SQL, SUBTASKS_SQL, query, transaction } from "../db";
 import {
   MANUAL_BASE,
   findPriority,
@@ -13,6 +13,7 @@ import {
 } from "../priority";
 import { advanceRecurring, followDueChange, normalizeRepeat } from "../recurrence";
 import type { Priority, Repeat, Space, Status, Task } from "../types";
+import { MAX_SUBTASKS, MAX_SUBTASK_TITLE } from "../subtasks";
 
 export interface TaskFilter {
   ids?: string[];
@@ -46,7 +47,7 @@ export interface TaskPatch {
   labels?: string[];
 }
 
-const COLS = `id,space_id,title,priority,${PRIORITIES_SQL} AS priorities,status,done,done_at,due_date,note,labels,repeat,repeat_count,sort,created_at,updated_at,deleted`;
+const COLS = `id,space_id,title,priority,${PRIORITIES_SQL} AS priorities,${SUBTASKS_SQL} AS subtasks,status,done,done_at,due_date,note,labels,repeat,repeat_count,sort,created_at,updated_at,deleted`;
 
 /** The user's priority definitions (built-ins + their own), from the synced `priorities` setting. */
 export async function loadPriorityOrder(): Promise<PriorityOrder> {
@@ -122,6 +123,8 @@ export interface TaskView {
   due_date: string | null;
   repeat: Repeat | null;
   note?: string;
+  /** the checklist inside the task (only when it has one) */
+  subtasks?: { title: string; done: boolean }[];
   labels?: string[];
   /** true = the user placed it by hand in its day column (otherwise it sits where the traffic light puts it) */
   hand_placed?: boolean;
@@ -137,6 +140,7 @@ export function toView(t: Task, spaceName: Map<string, string>, order: PriorityO
     due_date: t.due_date,
     repeat: t.repeat,
     ...(t.note ? { note: t.note.slice(0, 200) } : {}),
+    ...(t.subtasks?.length ? { subtasks: t.subtasks.slice(0, 30).map((s) => ({ title: s.title, done: s.done })) } : {}),
     ...(t.labels.length ? { labels: t.labels } : {}),
     ...(t.sort >= MANUAL_BASE ? { hand_placed: true } : {}),
   };
@@ -306,6 +310,8 @@ export interface NewTaskInput {
   status: Status;
   due_date: string | null;
   note: string;
+  /** titles of the checklist lines (all start not done) */
+  subtasks?: string[];
   labels: string[];
   repeat: Repeat | null;
 }
@@ -317,8 +323,8 @@ export async function insertTasks(items: NewTaskInput[], today: string): Promise
     for (const [i, t] of items.entries()) {
       const due = t.repeat && !t.due_date ? today : t.due_date;
       await c.query(
-        `INSERT INTO tasks (id, space_id, title, priority, status, done, due_date, note, labels, repeat, repeat_count, sort, created_at, updated_at, deleted, priorities)
-         VALUES ($1,$2,$3,$4,$5,false,$6,$7,$8::jsonb,$9::jsonb,0,0,$10,$10,false,$11::jsonb)`,
+        `INSERT INTO tasks (id, space_id, title, priority, status, done, due_date, note, labels, repeat, repeat_count, sort, created_at, updated_at, deleted, priorities, subtasks)
+         VALUES ($1,$2,$3,$4,$5,false,$6,$7,$8::jsonb,$9::jsonb,0,0,$10,$10,false,$11::jsonb,$12::jsonb)`,
         [
           randomUUID(),
           t.space_id,
@@ -331,6 +337,13 @@ export async function insertTasks(items: NewTaskInput[], today: string): Promise
           t.repeat ? JSON.stringify(t.repeat) : null,
           now + i,
           JSON.stringify(normalizePriorities(t.priorities)),
+          JSON.stringify(
+            (t.subtasks ?? [])
+              .slice(0, MAX_SUBTASKS)
+              .map((title) => title.trim().slice(0, MAX_SUBTASK_TITLE))
+              .filter(Boolean)
+              .map((title) => ({ id: randomUUID(), title, done: false })),
+          ),
         ],
       );
     }

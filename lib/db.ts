@@ -23,6 +23,9 @@ function getPool(): Pool {
 /** A task's priorities as a JSON array, falling back to the legacy single column for rows that predate `priorities`. */
 export const PRIORITIES_SQL = `COALESCE(priorities, CASE WHEN priority = 'none' THEN '[]'::jsonb ELSE jsonb_build_array(priority) END)`;
 
+/** A task's checklist as a JSON array ([] for rows that never had one). */
+export const SUBTASKS_SQL = `COALESCE(subtasks, '[]'::jsonb)`;
+
 const SCHEMA = `
 CREATE SEQUENCE IF NOT EXISTS sync_seq;
 
@@ -60,6 +63,10 @@ CREATE TABLE IF NOT EXISTS tasks (
 -- several priorities per task. Nullable on purpose and never backfilled: rows written before this column existed
 -- are read through PRIORITIES_SQL, and the old single \`priority\` column keeps being written for older app versions.
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS priorities jsonb;
+
+-- the checklist inside a task. Nullable and never backfilled: a row that has none reads as [] (SUBTASKS_SQL), and a write
+-- from an app version that does not send the field leaves the stored list as it is.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS subtasks jsonb;
 
 CREATE TABLE IF NOT EXISTS attachments (
   id text PRIMARY KEY,
