@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { kvDelete, kvGet, kvSet, sendGmail } from "@/lib/agent/external";
+import { plainWithSignature, rtlHtml } from "@/lib/email-html";
 import { DAY_MS, usageSince, usageTotals } from "@/lib/usage-server";
 import {
   alertAction,
@@ -64,7 +65,7 @@ export async function GET(req: Request) {
       return false;
     }
     try {
-      await sendGmail({ to, subject: mail.subject, body: mail.body });
+      await sendGmail({ to, subject: mail.subject, body: plainWithSignature(mail.body), html: rtlHtml(mail.body) });
       return true;
     } catch (e) {
       console.error("usage mail failed", e);

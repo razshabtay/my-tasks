@@ -125,20 +125,25 @@ export function isEmail(s: string): boolean {
   return /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/.test(s) && s.length <= 254;
 }
 
-export async function sendGmail(input: { to: string; subject: string; body: string }): Promise<void> {
-  const { to, subject, body } = input;
+const wrap76 = (s: string) => (b64(s).match(/.{1,76}/g) ?? []).join("\r\n");
+
+/** With `html`, the mail carries both versions (plain text for clients that cannot show HTML); without it, plain text only. */
+export async function sendGmail(input: { to: string; subject: string; body: string; html?: string }): Promise<void> {
+  const { to, subject, body, html } = input;
   if (!isEmail(to)) throw new Error("כתובת המייל לא תקינה");
-  const lines = (b64(body).match(/.{1,76}/g) ?? []).join("\r\n");
-  const raw =
-    [
-      `To: ${to}`,
-      `Subject: =?UTF-8?B?${b64(subject.replace(/[\r\n]+/g, " "))}?=`,
-      "MIME-Version: 1.0",
-      'Content-Type: text/plain; charset="UTF-8"',
-      "Content-Transfer-Encoding: base64",
-    ].join("\r\n") +
-    "\r\n\r\n" +
-    lines;
+  const head = [`To: ${to}`, `Subject: =?UTF-8?B?${b64(subject.replace(/[\r\n]+/g, " "))}?=`, "MIME-Version: 1.0"];
+  let raw: string;
+  if (html) {
+    const boundary = `mt_${crypto.randomUUID().replace(/-/g, "")}`;
+    const part = (type: string, text: string) =>
+      [`--${boundary}`, `Content-Type: ${type}; charset="UTF-8"`, "Content-Transfer-Encoding: base64", "", wrap76(text)].join("\r\n");
+    raw =
+      [...head, `Content-Type: multipart/alternative; boundary="${boundary}"`].join("\r\n") +
+      "\r\n\r\n" +
+      [part("text/plain", body), part("text/html", html), `--${boundary}--`, ""].join("\r\n");
+  } else {
+    raw = [...head, 'Content-Type: text/plain; charset="UTF-8"', "Content-Transfer-Encoding: base64"].join("\r\n") + "\r\n\r\n" + wrap76(body);
+  }
   const token = await accessToken();
   const res = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
     method: "POST",
