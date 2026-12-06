@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { buildColumns, todayColumn } from "@/lib/boardColumns";
+import { buildColumns } from "@/lib/boardColumns";
 import { applyFilters, countActive, type TaskFilters } from "@/lib/filters";
 import { activeSpaces, getSetting, setSetting, useAppState, usePriorities } from "@/lib/store";
 import { DayBoard } from "./DayBoard";
@@ -15,7 +15,7 @@ const DAYS_SETTING = "dashboardDays";
 const NOTE_SETTING = "dashboardNote";
 const DAY_OPTIONS = [7, 10] as const;
 
-type View = "board" | "today" | "all" | "note";
+type View = "board" | "all" | "note";
 
 export function Dashboard() {
   const app = useAppState();
@@ -23,6 +23,7 @@ export function Dashboard() {
   const { today, openEditor } = useUI();
   const spaces = useMemo(() => activeSpaces(app), [app.spaces]); // eslint-disable-line react-hooks/exhaustive-deps
   const [view, setView] = useState<View>("board");
+  const [startKey, setStartKey] = useState(0); // bumped by the "היום" button: the days board glides back to today
   const [filters, setFilters] = useStoredFilters("filters:dashboard");
   const saved = getSetting<string[] | null>(SETTING, null);
   const savedDays = getSetting<number>(DAYS_SETTING, 7);
@@ -47,7 +48,6 @@ export function Dashboard() {
   const dueToday = open.filter((t) => t.due_date === today).length;
 
   const columns = useMemo(() => buildColumns(open, today, days, order, showDone), [open, today, days, order, showDone]);
-  const todayCols = useMemo(() => [todayColumn(open, today, order, showDone)], [open, today, order, showDone]);
 
   const firstSpace = [...selected][0];
 
@@ -68,6 +68,11 @@ export function Dashboard() {
 
   // pressing the active button again goes back to the days board
   const pick = (v: Exclude<View, "board">) => setView((cur) => (cur === v ? "board" : v));
+  // "היום" always lands on the days board (7 or 10 days, today first), from any other view and from any day the board is showing
+  const goToday = () => {
+    setView("board");
+    setStartKey((k) => k + 1);
+  };
 
   return (
     <div>
@@ -109,7 +114,7 @@ export function Dashboard() {
         <FilterBar filters={filters} onChange={setFilters} tasks={pool} snapshot={snapshot} onApplySaved={applySaved} />
 
         <div className="mb-5 grid grid-cols-3 gap-2 text-center" role="group" aria-label="תצוגות">
-          <ViewButton active={view === "today"} onClick={() => pick("today")} label="היום" count={dueToday} tone="text-emerald-700" />
+          <ViewButton active={false} onClick={goToday} label="היום" count={dueToday} tone="text-emerald-700" />
           <ViewButton active={view === "all"} onClick={() => pick("all")} label="כל המשימות" count={open.length} tone="text-slate-900" />
           <ViewButton active={view === "note"} onClick={() => pick("note")} label="פתק" icon="📝" tone="text-amber-600" />
         </div>
@@ -123,8 +128,6 @@ export function Dashboard() {
         </div>
       ) : view === "all" ? (
         <TaskList tasks={filtered} showSpace empty={filtering ? "אין משימות שמתאימות לסינון." : "אין משימות."} />
-      ) : view === "today" ? (
-        <DayBoard columns={todayCols} firstSpace={firstSpace} single />
       ) : (
         <>
           <div className="mb-3 flex items-center gap-3">
@@ -147,7 +150,7 @@ export function Dashboard() {
             </div>
             <span className="hidden text-xs text-slate-400 sm:inline">אפשר לגרור משימה ליום אחר</span>
           </div>
-          <DayBoard columns={columns} firstSpace={firstSpace} />
+          <DayBoard columns={columns} firstSpace={firstSpace} startKey={startKey} />
         </>
       )}
     </div>

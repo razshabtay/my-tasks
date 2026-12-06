@@ -36,11 +36,6 @@ function dayColumn(open: Task[], date: string, index: number, today: string, ord
   };
 }
 
-/** Just today's column (the "היום" button): no later days. */
-export function todayColumn(tasks: Task[], today: string, order: PriorityOrder, done = false): Column {
-  return dayColumn(tasks.filter(shown(done)), today, 0, today, order);
-}
-
 /**
  * The day board: one column per day for `days` days starting today · later · undated.
  * There is no overdue column or overdue concept anywhere in the app (by choice): tasks with a past date are only in the full list ("כל המשימות").

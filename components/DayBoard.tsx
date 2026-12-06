@@ -81,14 +81,14 @@ export function DayBoard({
   columns,
   firstSpace,
   showSpace = true,
-  single = false,
+  startKey = 0,
 }: {
   columns: Column[];
   firstSpace?: string;
   /** show each card's space pill (off inside a space: they are all the same) */
   showSpace?: boolean;
-  /** one wide column (the "היום" view) */
-  single?: boolean;
+  /** each time this changes the board glides back to its first day (today) */
+  startKey?: number;
 }) {
   const { toast, openEditor } = useUI();
   const [order, setOrder] = useState<Order | null>(null);
@@ -206,15 +206,11 @@ export function DayBoard({
         bar.style.top = `${Math.max((top + bottom) / 2 - rect.top, 0)}px`;
       };
       const measure = () => {
-        if (!single) {
-          const top = el.getBoundingClientRect().top + window.scrollY;
-          const room = window.innerHeight - 96; // never taller than the screen
-          const height = Math.min(room, Math.max(window.innerHeight - top - 16, MIN_BOARD_HEIGHT));
-          const next = `${Math.round(height)}px`;
-          if (el.style.maxHeight !== next) el.style.maxHeight = next;
-        } else if (el.style.maxHeight) {
-          el.style.maxHeight = "";
-        }
+        const top = el.getBoundingClientRect().top + window.scrollY;
+        const room = window.innerHeight - 96; // never taller than the screen
+        const height = Math.min(room, Math.max(window.innerHeight - top - 16, MIN_BOARD_HEIGHT));
+        const wanted = `${Math.round(height)}px`;
+        if (el.style.maxHeight !== wanted) el.style.maxHeight = wanted;
         const max = el.scrollWidth - el.clientWidth;
         const rtl = getComputedStyle(el).direction === "rtl";
         const at = el.scrollLeft; // right-to-left: 0 at the first day, going negative towards the last
@@ -252,7 +248,12 @@ export function DayBoard({
       wide.removeEventListener("change", apply);
       stop?.();
     };
-  }, [single, columns.length]);
+  }, [columns.length]);
+
+  // the "היום" button: back to the first day (today), whichever day the board is showing
+  useEffect(() => {
+    if (startKey) boardRef.current?.scrollTo({ left: 0, top: 0, behavior: "smooth" });
+  }, [startKey]);
 
   function nudge(dir: -1 | 1) {
     const el = boardRef.current;
@@ -419,7 +420,6 @@ export function DayBoard({
             col={col}
             count={tasks.length}
             highlight={!!active && active.origin !== col.key && tasks.some((t) => t.id === active.task.id)}
-            single={single}
           >
             <SortableContext
               items={tasks.map((t) => t.id)}
@@ -490,13 +490,11 @@ function BoardColumn({
   col,
   count,
   highlight,
-  single,
   children,
 }: {
   col: Column;
   count: number;
   highlight: boolean;
-  single: boolean;
   children: ReactNode;
 }) {
   const { setNodeRef } = useDroppable({ id: `${COL}${col.key}`, disabled: !col.drop });
@@ -506,9 +504,7 @@ function BoardColumn({
       aria-label={col.title}
       className={cn(
         "shrink-0 snap-start snap-always rounded-2xl border p-2.5 transition-colors md:snap-normal",
-        // a phone day is as wide as the screen's content. Written in screen units, not as a percentage: iOS Safari re-snaps a snapping
-        // row whose items have percentage widths every time the layout changes (a task moved or checked off), which can pin the board to its first day
-        single ? "w-full max-w-xl" : "w-[calc(100vw-2rem)] md:w-72",
+        "w-full md:w-72",
         col.tone === "today" ? "border-emerald-200 bg-emerald-50/60" : "border-slate-200 bg-slate-50/80",
         highlight && "border-indigo-400 bg-indigo-50 ring-2 ring-indigo-300",
       )}

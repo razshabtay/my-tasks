@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildColumns, todayColumn } from "./boardColumns";
+import { buildColumns } from "./boardColumns";
 import { MANUAL_BASE, makePriorityOrder } from "./priority";
 import type { Task } from "./types";
 
@@ -100,17 +100,5 @@ describe("only completed tasks", () => {
     const openToday = task({ due_date: TODAY });
     const cols = buildColumns([doneToday, openToday], TODAY, 7, order, true);
     expect(cols.find((c) => c.key === TODAY)!.tasks).toEqual([doneToday]);
-    expect(todayColumn([doneToday, openToday], TODAY, order, true).tasks).toEqual([doneToday]);
-  });
-});
-
-describe("todayColumn", () => {
-  it("is only today: no overdue, no other days", () => {
-    const overdue = task({ due_date: "2026-12-01" });
-    const today = task({ due_date: TODAY });
-    const tomorrow = task({ due_date: "2026-12-06" });
-    const col = todayColumn([overdue, today, tomorrow], TODAY, order);
-    expect(col.key).toBe(TODAY);
-    expect(col.tasks).toEqual([today]);
   });
 });
