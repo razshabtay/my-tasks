@@ -7,6 +7,8 @@ export interface ToastItem {
   text: string;
   actionLabel?: string;
   onAction?: () => void;
+  /** about to go: plays its exit */
+  leaving?: boolean;
 }
 
 export type EditorTarget =
@@ -22,6 +24,8 @@ export interface UIApi {
   toast: (text: string, action?: { label: string; run: () => void }) => void;
   openEditor: (target: EditorTarget) => void;
   closeEditor: () => void;
+  /** a sheet is on its way out (the exit plays, then it is removed) */
+  closing: boolean;
   openAgent: () => void;
 }
 

@@ -1,6 +1,8 @@
 "use client";
 
+import { useRef, useState, type MouseEvent } from "react";
 import { formatDue } from "@/lib/dates";
+import { CHECK_MS, burst, celebrate, collapseCard, reduceMotion } from "@/lib/motion";
 import { NO_PRIORITY_COLOR } from "@/lib/priority";
 import { describeRepeat } from "@/lib/recurrence";
 import { restoreTask, toggleComplete, useAppState, usePriorities } from "@/lib/store";
@@ -39,7 +41,12 @@ export function TaskRow({
   const steps = subtaskProgress(task.subtasks);
   const stepsLabel = steps ? `${steps.done}/${steps.total}` : "";
 
-  function onCheck() {
+  // ticking plays a short show first (the circle pops, the check mark draws, confetti, the card squeezes away) and only then changes the data
+  const [checking, setChecking] = useState(false);
+  const busy = useRef(false);
+  const card = useRef<HTMLDivElement>(null);
+
+  function commit(clearsToday: boolean) {
     const res = toggleComplete(task.id, today);
     if (!res) return;
     if (res.kind === "advanced") {
@@ -49,22 +56,54 @@ export function TaskRow({
     } else {
       toast("סומנה כבוצעה", { label: "ביטול", run: () => restoreTask(res.before) });
     }
+    if (clearsToday && res.kind !== "deleted") celebrate();
+  }
+
+  function onCheck(e: MouseEvent<HTMLButtonElement>) {
+    if (busy.current) return;
+    if (reduceMotion()) {
+      commit(false);
+      return;
+    }
+    busy.current = true;
+    // the card leaves the screen when the task is done (every card on the board, or a ticked-off one that is being deleted)
+    const leaves = compact || task.done;
+    // the last open task of the day: finishing it clears the day
+    const clearsToday =
+      !task.done && task.due_date === today && !app.tasks.some((t) => t.id !== task.id && !t.deleted && !t.done && t.due_date === today);
+    const rect = e.currentTarget.getBoundingClientRect();
+    setChecking(true);
+    if (!task.done) burst(rect.left + rect.width / 2, rect.top + rect.height / 2, ringColor);
+    const el = card.current;
+    const undo = leaves && el ? collapseCard(el, el.closest<HTMLElement>("[data-slot]"), CHECK_MS) : () => {};
+    // not cleared when the card goes away mid-show: the tick must still be saved
+    window.setTimeout(() => {
+      commit(clearsToday);
+      undo();
+      busy.current = false;
+      setChecking(false);
+    }, CHECK_MS);
   }
 
   const due = task.due_date ? formatDue(task.due_date, today) : null;
 
   if (compact) {
     return (
-      <div className="flex items-start gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-2 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+      <div
+        ref={card}
+        className="flex items-start gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-2 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+      >
         <button
           type="button"
           onClick={onCheck}
           aria-label="סמן כבוצע"
           title="סמן כבוצע"
-          className="mt-0.5 h-5 w-5 shrink-0 rounded-full border-2 transition active:scale-90"
-          style={{ borderColor: ringColor }}
-        />
-        <button type="button" onClick={() => openEditor({ kind: "task-edit", id: task.id })} className="min-w-0 flex-1 text-start">
+          className={cn("mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2", checking && "fx-circle-pop")}
+          style={{ borderColor: ringColor, background: checking ? ringColor : "transparent" }}
+        >
+          {checking && <Tick size={11} className="fx-tick" />}
+        </button>
+        <button type="button" onClick={() => openEditor({ kind: "task-edit", id: task.id })} className="no-press min-w-0 flex-1 text-start">
           <div className="break-words text-[0.875rem] leading-snug text-slate-900">{task.title}</div>
           <div className="mt-1.5 flex items-center gap-1.5 text-[0.6875rem] text-slate-500">
             {space && (
@@ -99,8 +138,10 @@ export function TaskRow({
     );
   }
 
+  const fresh = checking && !task.done; // being ticked right now (a done task is only being deleted)
   return (
     <div
+      ref={card}
       className={cn(
         "group flex items-start gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-[0_1px_0_rgba(0,0,0,0.02)]",
         task.done && "bg-slate-50",
@@ -111,20 +152,16 @@ export function TaskRow({
         onClick={onCheck}
         aria-label={task.done ? "מחק משימה" : "סמן כבוצע"}
         title={task.done ? "לחיצה נוספת מוחקת את המשימה" : "סמן כבוצע"}
-        className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 transition active:scale-90"
+        className={cn("mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2", fresh && "fx-circle-pop")}
         style={{
           borderColor: task.done ? "#cbd5e1" : ringColor,
-          background: task.done ? "#cbd5e1" : "transparent",
+          background: task.done ? "#cbd5e1" : fresh ? ringColor : "transparent",
         }}
       >
-        {task.done && (
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M5 12.5l4.5 4.5L19 7.5" />
-          </svg>
-        )}
+        {(task.done || fresh) && <Tick size={14} className={fresh ? "fx-tick" : undefined} />}
       </button>
 
-      <button type="button" onClick={() => openEditor({ kind: "task-edit", id: task.id })} className="min-w-0 flex-1 text-start">
+      <button type="button" onClick={() => openEditor({ kind: "task-edit", id: task.id })} className="no-press min-w-0 flex-1 text-start">
         <div className={cn("break-words text-[0.9375rem] leading-snug", task.done ? "text-slate-400 line-through" : "text-slate-900")}>
           {task.title}
         </div>
@@ -161,5 +198,24 @@ export function TaskRow({
         </div>
       </button>
     </div>
+  );
+}
+
+/** the white check mark inside the circle; with the `fx-tick` class it draws itself (the path is 1 long for the dash trick) */
+function Tick({ size, className }: { size: number; className?: string }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="white"
+      strokeWidth="3.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+    >
+      <path d="M5 12.5l4.5 4.5L19 7.5" pathLength={1} />
+    </svg>
   );
 }

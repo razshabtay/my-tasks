@@ -131,7 +131,7 @@ function SubtaskRow({
         onClick={onToggle}
         aria-label={item.done ? "החזר תת-משימה לפתוחה" : "סמן תת-משימה כבוצעה"}
         aria-pressed={item.done}
-        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 transition active:scale-90"
+        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 transition"
         style={{ borderColor: item.done ? "#cbd5e1" : "#94a3b8", background: item.done ? "#cbd5e1" : "transparent" }}
       >
         {item.done && (

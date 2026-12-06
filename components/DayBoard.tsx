@@ -21,6 +21,7 @@ import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } 
 import { CSS, getEventCoordinates } from "@dnd-kit/utilities";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Column } from "@/lib/boardColumns";
+import { staggerDelay } from "@/lib/motion";
 import { MANUAL_BASE, isManual } from "@/lib/priority";
 import { followDueChange } from "@/lib/recurrence";
 import { getState, resetManualOrder, restoreTask, updateTask } from "@/lib/store";
@@ -426,8 +427,8 @@ export function DayBoard({
               strategy={verticalListSortingStrategy}
               disabled={col.drop ? false : { droppable: true }}
             >
-              {tasks.map((t) => (
-                <SortableTask key={t.id} task={t} showDue={col.showDue} showSpace={showSpace} />
+              {tasks.map((t, i) => (
+                <SortableTask key={t.id} task={t} index={i} showDue={col.showDue} showSpace={showSpace} />
               ))}
             </SortableContext>
             {col.canAdd && (
@@ -533,16 +534,20 @@ function BoardColumn({
   );
 }
 
-function SortableTask({ task, showDue, showSpace }: { task: Task; showDue: boolean; showSpace: boolean }) {
+function SortableTask({ task, index, showDue, showSpace }: { task: Task; index: number; showDue: boolean; showSpace: boolean }) {
   const { setNodeRef, listeners, transform, transition, isDragging } = useSortable({ id: task.id });
   return (
     <div
       ref={setNodeRef}
       {...listeners}
+      // the slot a ticked card closes up (see collapseCard); its `transform` belongs to dnd-kit, so the entrance plays on the inner div
+      data-slot
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn("select-none [-webkit-touch-callout:none]", isDragging && "opacity-30")}
     >
-      <TaskRow task={task} showSpace={showSpace} compact showDue={showDue} />
+      <div className="fx-card-in" style={{ animationDelay: `${staggerDelay(index)}ms` }}>
+        <TaskRow task={task} showSpace={showSpace} compact showDue={showDue} />
+      </div>
     </div>
   );
 }

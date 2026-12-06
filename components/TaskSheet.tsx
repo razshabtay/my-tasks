@@ -165,7 +165,7 @@ export function TaskSheet({ target }: { target: Target }) {
           <button
             type="button"
             onClick={reopen}
-            className="shrink-0 rounded-lg bg-white px-3 py-2 text-sm font-semibold text-emerald-800 shadow-sm ring-1 ring-emerald-300 active:scale-95"
+            className="shrink-0 rounded-lg bg-white px-3 py-2 text-sm font-semibold text-emerald-800 shadow-sm ring-1 ring-emerald-300"
           >
             ↩ החזר למשימות פתוחות
           </button>
@@ -334,7 +334,7 @@ export function TaskSheet({ target }: { target: Target }) {
       </Field>
 
       <div className="sticky bottom-0 -mx-5 -mb-5 flex items-center gap-2 border-t border-slate-100 bg-white px-5 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
-        <button type="button" onClick={save} className="flex-1 rounded-xl bg-slate-900 py-3 font-semibold text-white active:scale-[0.98]">
+        <button type="button" onClick={save} className="flex-1 rounded-xl bg-slate-900 py-3 font-semibold text-white">
           {existing ? "שמור" : "הוסף משימה"}
         </button>
         {existing &&

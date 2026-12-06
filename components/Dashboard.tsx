@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { buildColumns } from "@/lib/boardColumns";
 import { applyFilters, countActive, type TaskFilters } from "@/lib/filters";
 import { activeSpaces, getSetting, setSetting, useAppState, usePriorities } from "@/lib/store";
+import { CountUp } from "./CountUp";
 import { DayBoard } from "./DayBoard";
 import { FilterBar, useStoredFilters } from "./FilterBar";
 import { NoteEditor } from "./NoteEditor";
@@ -82,7 +83,7 @@ export function Dashboard() {
           <button
             type="button"
             onClick={() => openEditor({ kind: "task-new", spaceId: firstSpace })}
-            className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white shadow-sm active:scale-95"
+            className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white shadow-sm"
           >
             + משימה חדשה
           </button>
@@ -178,11 +179,11 @@ function ViewButton({
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        "rounded-xl border py-3 transition active:scale-[0.98]",
+        "rounded-xl border py-3 transition",
         active ? "border-slate-900 bg-slate-900 text-white shadow-md" : "border-slate-200 bg-white hover:border-slate-300",
       )}
     >
-      <div className={cn("text-2xl font-bold", active ? "text-white" : tone)}>{count ?? icon}</div>
+      <div className={cn("text-2xl font-bold", active ? "text-white" : tone)}>{count !== undefined ? <CountUp value={count} /> : icon}</div>
       <div className={cn("text-xs", active ? "text-white/80" : "text-slate-500")}>{label}</div>
     </button>
   );

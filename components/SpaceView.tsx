@@ -63,7 +63,7 @@ export function SpaceView({ spaceId }: { spaceId: string }) {
         <button
           type="button"
           onClick={() => openEditor({ kind: "task-new", spaceId: space.id })}
-          className="rounded-lg px-4 py-2 text-sm font-semibold text-white shadow-sm active:scale-95"
+          className="rounded-lg px-4 py-2 text-sm font-semibold text-white shadow-sm"
           style={{ background: space.color }}
         >
           + משימה חדשה

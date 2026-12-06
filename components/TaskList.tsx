@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import { staggerDelay } from "@/lib/motion";
 import { usePriorities } from "@/lib/store";
 import type { Task } from "@/lib/types";
 import { TaskRow } from "./TaskRow";
@@ -14,8 +15,11 @@ export function TaskList({ tasks, showSpace = false, empty }: { tasks: Task[]; s
   }
   return (
     <div className="max-w-3xl space-y-2">
-      {sorted.map((t) => (
-        <TaskRow key={t.id} task={t} showSpace={showSpace} />
+      {sorted.map((t, i) => (
+        // data-slot: the place a deleted task's card closes up (see collapseCard); the rows arrive one after another
+        <div key={t.id} data-slot className="fx-card-in" style={{ animationDelay: `${staggerDelay(i)}ms` }}>
+          <TaskRow task={t} showSpace={showSpace} />
+        </div>
       ))}
     </div>
   );

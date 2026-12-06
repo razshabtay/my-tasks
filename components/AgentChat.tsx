@@ -579,7 +579,7 @@ export function AgentChat({ open, onClose }: { open: boolean; onClose: () => voi
               type="button"
               onClick={onClose}
               aria-label="סגור"
-              className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-3xl leading-none text-slate-700 hover:bg-slate-200 active:scale-95"
+              className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-3xl leading-none text-slate-700 hover:bg-slate-200"
             >
               ✕
             </button>

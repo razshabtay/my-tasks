@@ -154,7 +154,7 @@ export function FilterBar({
           <button
             type="button"
             onClick={reset}
-            className="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-3.5 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-red-700 active:scale-95"
+            className="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-3.5 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-red-700"
           >
             <span aria-hidden>↺</span> איפוס הסינון
           </button>

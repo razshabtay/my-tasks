@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { parseHash, useHash, useToday } from "@/lib/hooks";
 import { useInboxToasts } from "@/lib/inbox-client";
+import { reduceMotion } from "@/lib/motion";
 import { initStore, syncNow, useAppState } from "@/lib/store";
 import { processVoiceQueue } from "@/lib/voice";
 import { AgentChat } from "./AgentChat";
@@ -14,7 +15,7 @@ import { SpaceSheet } from "./SpaceSheet";
 import { SpaceView } from "./SpaceView";
 import { SyncBadge } from "./SyncBadge";
 import { TaskSheet } from "./TaskSheet";
-import { UIContext, type EditorTarget, type ToastItem, type UIApi } from "./ui";
+import { UIContext, cn, type EditorTarget, type ToastItem, type UIApi } from "./ui";
 
 const PIN_KEY = "sidebar-pinned";
 
@@ -67,19 +68,48 @@ export function AppShell() {
 
   const toast = useCallback<UIApi["toast"]>((text, action) => {
     const id = nextToast.current++;
+    const life = action ? 6000 : 3500;
     setToasts((t) => [...t.slice(-2), { id, text, actionLabel: action?.label, onAction: action?.run }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), action ? 6000 : 3500);
+    // it plays its exit for the last 200 ms, then goes
+    setTimeout(() => setToasts((t) => t.map((x) => (x.id === id ? { ...x, leaving: true } : x))), life - 200);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), life);
+  }, []);
+
+  // A sheet that closes plays its exit first (`closing`), then is removed. Opening another one in that moment cancels the removal.
+  const [closing, setClosing] = useState(false);
+  const closeTimer = useRef<number | null>(null);
+  const openEditor = useCallback((target: EditorTarget) => {
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+    setClosing(false);
+    setEditor(target);
+  }, []);
+  const closeEditor = useCallback(() => {
+    if (closeTimer.current !== null) return; // already on its way out
+    if (reduceMotion()) {
+      setEditor(null);
+      return;
+    }
+    setClosing(true);
+    closeTimer.current = window.setTimeout(() => {
+      closeTimer.current = null;
+      setEditor(null);
+      setClosing(false);
+    }, 180);
   }, []);
 
   const api = useMemo<UIApi>(
     () => ({
       today,
       toast,
-      openEditor: setEditor,
-      closeEditor: () => setEditor(null),
+      openEditor,
+      closeEditor,
+      closing,
       openAgent: () => setAgentOpen(true),
     }),
-    [today, toast],
+    [today, toast, openEditor, closeEditor, closing],
   );
 
   // The app opens from the copy saved on the device and fetches the newest one behind it (see public/sw.js): say when one arrived
@@ -190,7 +220,7 @@ export function AppShell() {
           type="button"
           onClick={() => setAgentOpen(true)}
           aria-label="דבר עם הסוכן"
-          className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-40 flex h-14 items-center gap-2 rounded-full bg-gradient-to-br from-indigo-600 to-violet-600 px-5 text-white shadow-xl active:scale-95"
+          className="fx-fab fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-40 flex h-14 items-center gap-2 rounded-full bg-gradient-to-br from-indigo-600 to-violet-600 px-5 text-white shadow-xl"
         >
           <span className="text-xl">✨</span>
           <span className="text-sm font-semibold">סוכן</span>
@@ -204,12 +234,18 @@ export function AppShell() {
       {editor && (editor.kind === "space-new" || editor.kind === "space-edit") && (
         <SpaceSheet key={editor.kind === "space-edit" ? editor.id : "new"} target={editor} />
       )}
-      {editor?.kind === "priorities" && <PrioritySheet onClose={() => setEditor(null)} />}
-      {editor?.kind === "inbox" && <InboxSheet onClose={() => setEditor(null)} />}
+      {editor?.kind === "priorities" && <PrioritySheet onClose={closeEditor} />}
+      {editor?.kind === "inbox" && <InboxSheet onClose={closeEditor} />}
 
       <div className="pointer-events-none fixed inset-x-0 bottom-24 z-[80] flex flex-col items-center gap-2 px-4 md:bottom-6">
         {toasts.map((t) => (
-          <div key={t.id} className="pointer-events-auto flex items-center gap-3 rounded-xl bg-slate-900 px-4 py-2.5 text-sm text-white shadow-xl">
+          <div
+            key={t.id}
+            className={cn(
+              "pointer-events-auto flex items-center gap-3 rounded-xl bg-slate-900 px-4 py-2.5 text-sm text-white shadow-xl",
+              t.leaving ? "fx-toast-out" : "fx-toast-in",
+            )}
+          >
             <span>{t.text}</span>
             {t.onAction && (
               <button
