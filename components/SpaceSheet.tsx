@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { isIphone } from "@/lib/device";
 import { go } from "@/lib/hooks";
 import { SPACE_COLORS } from "@/lib/spaces";
 import { createSpace, deleteSpace, tasksOf, updateSpace, useAppState } from "@/lib/store";
@@ -18,6 +19,12 @@ export function SpaceSheet({ target }: { target: Target }) {
   const [color, setColor] = useState(existing?.color ?? SPACE_COLORS.find((c) => !used.has(c)) ?? SPACE_COLORS[0]);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const taskCount = existing ? tasksOf(existing.id, app).length : 0;
+  const nameRef = useRef<HTMLInputElement>(null);
+
+  // ready to type, except on an iPhone (see TaskSheet: the keyboard would bring up iOS's own arrows-and-check bar)
+  useEffect(() => {
+    if (!isIphone()) nameRef.current?.focus();
+  }, []);
 
   function save() {
     const n = name.trim();
@@ -38,7 +45,7 @@ export function SpaceSheet({ target }: { target: Target }) {
     <Modal title={existing ? "עריכת מרחב" : "מרחב חדש"} onClose={closeEditor}>
       <Field label="שם המרחב">
         <input
-          autoFocus
+          ref={nameRef}
           value={name}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && save()}

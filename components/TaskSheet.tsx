@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { addDays } from "@/lib/dates";
+import { isIphone } from "@/lib/device";
 import { followDueChange } from "@/lib/recurrence";
 import {
   activeSpaces,
@@ -56,6 +57,13 @@ export function TaskSheet({ target }: { target: Target }) {
   const [repeat, setRepeat] = useState<Repeat | null>(existing?.repeat ?? null);
   const [voiceTitlePending, setVoiceTitlePending] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const titleRef = useRef<HTMLTextAreaElement>(null);
+
+  // A new task opens ready to type, except on an iPhone: there the keyboard would bring up iOS's own bar (arrows and a check mark) that
+  // no web page can hide, so the form opens whole and the keyboard comes only when a field is touched (the microphone button is right there).
+  useEffect(() => {
+    if (!existing && !isIphone()) titleRef.current?.focus();
+  }, [existing]);
 
   // the task vanished (deleted on another device): nothing left to edit
   useEffect(() => {
@@ -165,7 +173,7 @@ export function TaskSheet({ target }: { target: Target }) {
       )}
       <div className="mb-4 flex items-start gap-2">
         <textarea
-          autoFocus={!existing}
+          ref={titleRef}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           onKeyDown={(e) => {
