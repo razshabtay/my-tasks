@@ -6,8 +6,12 @@ import {
   STORAGE_KEY,
   isStale,
   loadChats,
+  mergeChats,
+  mergeRemovals,
   newChat,
   removeChat,
+  sanitizeChat,
+  sanitizeRemovals,
   saveChats,
   settleCards,
   titleOf,
@@ -74,6 +78,61 @@ describe("agent chats", () => {
     mem.set(STORAGE_KEY, JSON.stringify([{ id: 1 }, chat("ok", 3), chat("empty", 4, [])]));
     expect(loadChats(storage).map((c) => c.id)).toEqual(["ok"]);
     expect(loadChats(null)).toEqual([]);
+  });
+
+  it("merges this device with the cloud: the newer copy wins and deletions stick", () => {
+    const local = [chat("a", 10), chat("b", 50, [msg(1, "user", "מקומי"), msg(2, "assistant", "ok")])];
+    const remote = [chat("b", 20, [msg(1, "user", "ישן")]), chat("c", 30), chat("d", 40)];
+    expect(mergeChats(local, remote, []).map((c) => c.id)).toEqual(["b", "d", "c", "a"]);
+    expect(mergeChats(local, remote, []).find((c) => c.id === "b")?.messages).toHaveLength(2);
+    // deleted after its last message: gone; continued after the deletion: stays
+    expect(mergeChats(local, remote, [{ id: "d", at: 40 }, { id: "c", at: 10 }]).map((c) => c.id)).toEqual(["b", "c", "a"]);
+    expect(mergeChats([], [], [])).toEqual([]);
+    const many = Array.from({ length: MAX_CHATS + 5 }, (_, i) => chat(`c${i}`, i + 1));
+    expect(mergeChats(many, [], [])).toHaveLength(MAX_CHATS);
+  });
+
+  it("keeps the newest deletion per conversation and forgets old ones", () => {
+    const now = 100 * 86_400_000;
+    expect(mergeRemovals([{ id: "a", at: now - 10 }], [{ id: "a", at: now - 5 }, { id: "b", at: now - 20 }], now)).toEqual([
+      { id: "a", at: now - 5 },
+      { id: "b", at: now - 20 },
+    ]);
+    expect(mergeRemovals([{ id: "old", at: 1 }], [], now)).toEqual([]);
+    expect(sanitizeRemovals([{ id: "x", at: 5 }, { id: 3, at: 1 }, null, { id: "y" }])).toEqual([{ id: "x", at: 5 }]);
+    expect(sanitizeRemovals("nope")).toEqual([]);
+  });
+
+  it("only accepts a well-formed conversation from outside", () => {
+    expect(sanitizeChat(null)).toBeNull();
+    expect(sanitizeChat({ id: "", started: 1, updated: 1, messages: [msg(1, "user", "x")] })).toBeNull();
+    expect(sanitizeChat({ id: "a", started: "1", updated: 1, messages: [msg(1, "user", "x")] })).toBeNull();
+    expect(sanitizeChat({ id: "a", started: 1, updated: 1, messages: [] })).toBeNull();
+    expect(sanitizeChat({ id: "a", started: 1, updated: 1, messages: [{ id: 1, role: "system", text: "x" }] })).toBeNull();
+    const ok = sanitizeChat({
+      id: "a",
+      started: 1,
+      updated: 2,
+      extra: "dropped",
+      messages: [
+        { id: 1, role: "user", text: "ש".repeat(9000), junk: 1 },
+        { id: 2, role: "assistant", text: "x", kind: "error" },
+        { id: 3, role: "oops", text: "skipped" },
+        {
+          id: 4,
+          role: "assistant",
+          text: "",
+          cards: [{ id: "k", tool: "delete_tasks", summary: "s", count: 2, preview: ["a", 5, "b"], requiresPin: true, state: "idle", evil: true }, { id: "bad" }],
+        },
+      ],
+    });
+    expect(ok?.messages.map((m) => m.id)).toEqual([1, 2, 4]);
+    expect(ok?.messages[0].text).toHaveLength(8000);
+    expect(ok?.messages[1].kind).toBe("error");
+    expect(ok?.messages[2].cards).toEqual([{ id: "k", tool: "delete_tasks", summary: "s", count: 2, preview: ["a", "b"], requiresPin: true, state: "idle" }]);
+    expect("extra" in (ok as object)).toBe(false);
+    const long = Array.from({ length: MAX_MESSAGES + 20 }, (_, i) => msg(i, "user", "m"));
+    expect(sanitizeChat({ id: "a", started: 1, updated: 1, messages: long })?.messages).toHaveLength(MAX_MESSAGES);
   });
 
   it("labels when a chat happened", () => {

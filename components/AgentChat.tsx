@@ -4,14 +4,21 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   isStale,
   loadChats,
+  loadRemoved,
+  mergeChats,
+  mergeRemovals,
   removeChat,
+  sanitizeChat,
+  sanitizeRemovals,
   saveChats,
+  saveRemoved,
   settleCards,
   titleOf,
   upsertChat,
   whenLabel,
   type Chat,
   type ChatMessage,
+  type Removal,
 } from "@/lib/agent-chats";
 import { useOnline } from "@/lib/hooks";
 import { activeSpaces, syncNow, useAppState } from "@/lib/store";
@@ -38,6 +45,20 @@ function plain(s: string): string {
 }
 
 const noop = () => {};
+
+/** Stores conversations (and deletions) in the cloud so every device shows them. True when the cloud took them. */
+async function postChats(chats: Chat[], removed: Removal[]): Promise<boolean> {
+  try {
+    const res = await fetch("/api/agent/chats", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chats, removed }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
 
 /** The conversation bubbles (and the approval cards inside them). */
 function Bubbles({
@@ -110,8 +131,13 @@ export function AgentChat({ open, onClose }: { open: boolean; onClose: () => voi
   const [initial] = useState(() => {
     const all = loadChats();
     const resume = all[0] && !isStale(all[0]) ? all[0] : null;
-    return { resume, rest: resume ? all.slice(1) : all, now: Date.now() };
+    return { resume, rest: resume ? all.slice(1) : all, now: Date.now(), removed: loadRemoved() };
   });
+  // conversations deleted on this device (sent to the cloud so other devices drop them too), and what the cloud already has
+  const removed = useRef<Removal[]>(initial.removed);
+  const pushed = useRef(new Map<string, number>());
+  const pushedRemovals = useRef(new Set<string>());
+  const lastPull = useRef(0);
   /** the conversations other than the one on screen */
   const [archive, setArchive] = useState<Chat[]>(initial.rest);
   const [current, setCurrent] = useState<{ id: string; started: number }>(() =>
@@ -157,13 +183,61 @@ export function AgentChat({ open, onClose }: { open: boolean; onClose: () => voi
     return { id: current.id, started: current.started, updated: lastActivity.current, messages };
   }
 
-  // remember the conversation as it grows (on this device only)
+  // remember the conversation as it grows: on this device right away, and in the cloud a moment later
   useEffect(() => {
     if (messages.length) lastActivity.current = Date.now();
   }, [messages]);
   useEffect(() => {
     saveChats(messages.length ? upsertChat(archive, { id: current.id, started: current.started, updated: lastActivity.current, messages }) : archive);
   }, [messages, current, archive]);
+
+  useEffect(() => {
+    if (!online) return;
+    const all: Chat[] = [...(messages.length ? [{ id: current.id, started: current.started, updated: lastActivity.current, messages }] : []), ...archive];
+    const dirty = all.filter((c) => (pushed.current.get(c.id) ?? -1) < c.updated);
+    const gone = removed.current.filter((r) => !pushedRemovals.current.has(r.id));
+    if (!dirty.length && !gone.length) return;
+    const timer = setTimeout(async () => {
+      // a few conversations per request keeps each one small
+      for (let i = 0; i === 0 || i < dirty.length; i += 8) {
+        const part = dirty.slice(i, i + 8);
+        if (!(await postChats(part, i === 0 ? gone : []))) return;
+        for (const c of part) pushed.current.set(c.id, c.updated);
+        if (i === 0) for (const r of gone) pushedRemovals.current.add(r.id);
+      }
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [messages, current, archive, online]);
+
+  // the conversations held on other devices: loaded when the agent opens, and again when the history tab is opened
+  const currentId = useRef(current.id);
+  useEffect(() => {
+    currentId.current = current.id;
+  }, [current.id]);
+  const historyTab = tab === "history";
+  useEffect(() => {
+    if (!open || !online || Date.now() - lastPull.current < 15_000) return;
+    lastPull.current = Date.now();
+    // not cancelled when the effect re-runs: the answer is merged whenever it arrives
+    fetch("/api/agent/chats", { cache: "no-store" })
+      .then((r) => (r.ok ? (r.json() as Promise<{ chats?: unknown; removed?: unknown }>) : null))
+      .then((data) => {
+        if (!data) return;
+        const remote = (Array.isArray(data.chats) ? data.chats : []).map(sanitizeChat).filter((c): c is Chat => !!c);
+        removed.current = mergeRemovals(removed.current, sanitizeRemovals(data.removed));
+        saveRemoved(removed.current);
+        for (const r of sanitizeRemovals(data.removed)) pushedRemovals.current.add(r.id);
+        for (const c of remote) pushed.current.set(c.id, Math.max(pushed.current.get(c.id) ?? -1, c.updated));
+        setArchive((prev) =>
+          mergeChats(
+            prev,
+            remote.filter((c) => c.id !== currentId.current),
+            removed.current,
+          ).filter((c) => c.id !== currentId.current),
+        );
+      })
+      .catch(() => {});
+  }, [open, online, historyTab]);
 
   function startNewChat() {
     if (busy) return;
@@ -193,6 +267,8 @@ export function AgentChat({ open, onClose }: { open: boolean; onClose: () => voi
   }
 
   function deleteChat(id: string) {
+    removed.current = mergeRemovals(removed.current, [{ id, at: Date.now() }]);
+    saveRemoved(removed.current);
     setArchive((prev) => removeChat(prev, id));
     setConfirmDeleteId(null);
     setViewingId(null);
@@ -370,16 +446,14 @@ export function AgentChat({ open, onClose }: { open: boolean; onClose: () => voi
             הסוכן
           </div>
           <div className="flex items-center gap-1.5">
-            {showNow && messages.length > 0 && (
-              <button
-                type="button"
-                onClick={startNewChat}
-                disabled={busy}
-                className="h-10 rounded-full border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
-              >
-                ＋ שיחה חדשה
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={startNewChat}
+              disabled={busy || (showNow && messages.length === 0)}
+              className="h-10 rounded-full bg-indigo-600 px-3.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:bg-slate-100 disabled:text-slate-400"
+            >
+              ＋ שיחה חדשה
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -587,7 +661,9 @@ export function AgentChat({ open, onClose }: { open: boolean; onClose: () => voi
                 </li>
               ))}
             </ul>
-            <p className="pt-2 text-center text-xs text-slate-400">השיחות נשמרות במכשיר הזה בלבד.</p>
+            <p className="pt-2 text-center text-xs text-slate-400">
+              {online ? "השיחות נשמרות בענן ומופיעות בכל המכשירים שלך." : "אין חיבור: השיחות יתעדכנו בין המכשירים כשהחיבור יחזור."}
+            </p>
           </>
         )}
 

@@ -94,6 +94,16 @@ CREATE TABLE IF NOT EXISTS agent_pending (
   status text NOT NULL DEFAULT 'pending'
 );
 
+-- the agent's past conversations, so they show on every device. "updated" decides which copy wins; a deleted
+-- conversation stays as a tombstone (deleted = true, "updated" = when it was deleted) so an old copy cannot bring it back.
+CREATE TABLE IF NOT EXISTS agent_chats (
+  id text PRIMARY KEY,
+  started bigint NOT NULL,
+  updated bigint NOT NULL,
+  messages jsonb NOT NULL DEFAULT '[]',
+  deleted boolean NOT NULL DEFAULT false
+);
+
 CREATE TABLE IF NOT EXISTS kv (
   key text PRIMARY KEY,
   value jsonb NOT NULL,
