@@ -103,6 +103,99 @@ function Bubbles({
   );
 }
 
+/** The current time, read only from event handlers (never while rendering). */
+const nowMs = () => Date.now();
+
+const SWIPE_REVEAL = 96;
+
+/**
+ * A list row that can be swiped sideways (either direction) to show a red delete button; a long swipe deletes at once.
+ * Works with a finger and with a mouse. Vertical movement still scrolls the list.
+ */
+function SwipeToDelete({ onDelete, children }: { onDelete: () => void; children: React.ReactNode }) {
+  const [dx, setDx] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const live = useRef(0);
+  const gesture = useRef<{ x: number; y: number; base: number; horizontal: boolean | null } | null>(null);
+  const moved = useRef(false);
+
+  function move(to: number) {
+    live.current = to;
+    setDx(to);
+  }
+
+  function onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    gesture.current = { x: e.clientX, y: e.clientY, base: live.current, horizontal: null };
+    moved.current = false;
+  }
+
+  function onPointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    const g = gesture.current;
+    if (!g) return;
+    const mx = e.clientX - g.x;
+    const my = e.clientY - g.y;
+    if (g.horizontal === null) {
+      if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
+      g.horizontal = Math.abs(mx) > Math.abs(my);
+      if (g.horizontal) {
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          /* the pointer is already gone; the swipe still follows the events it gets */
+        }
+        setDragging(true);
+      }
+    }
+    if (!g.horizontal) return;
+    moved.current = true;
+    move(Math.max(-SWIPE_REVEAL * 1.6, Math.min(SWIPE_REVEAL * 1.6, g.base + mx)));
+  }
+
+  function onPointerEnd() {
+    const g = gesture.current;
+    gesture.current = null;
+    if (!g?.horizontal) return;
+    setDragging(false);
+    const at = Math.abs(live.current);
+    if (at >= SWIPE_REVEAL * 1.4) onDelete();
+    else move(at > SWIPE_REVEAL / 2 ? Math.sign(live.current) * SWIPE_REVEAL : 0);
+  }
+
+  return (
+    <div className={cn("relative select-none overflow-hidden rounded-xl", dx !== 0 && "bg-red-600")}>
+      {dx !== 0 && (
+        <div className="absolute inset-0 flex items-center justify-between px-3 text-sm font-bold text-white">
+          <button type="button" onClick={onDelete} tabIndex={dx > 0 ? 0 : -1} className={cn("h-full px-3", dx > 0 ? "" : "invisible")}>
+            מחק
+          </button>
+          <button type="button" onClick={onDelete} tabIndex={dx < 0 ? 0 : -1} className={cn("h-full px-3", dx < 0 ? "" : "invisible")}>
+            מחק
+          </button>
+        </div>
+      )}
+      <div
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerEnd}
+        onPointerCancel={onPointerEnd}
+        onClickCapture={(e) => {
+          // a swipe is not a tap, and tapping an opened row just closes it
+          if (moved.current || live.current !== 0) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!moved.current) move(0);
+            moved.current = false;
+          }
+        }}
+        style={{ transform: `translateX(${dx}px)`, transition: dragging ? "none" : "transform 180ms ease-out", touchAction: "pan-y" }}
+        className="bg-white"
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function TabButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
@@ -266,12 +359,17 @@ export function AgentChat({ open, onClose }: { open: boolean; onClose: () => voi
     setViewingId(null);
   }
 
-  function deleteChat(id: string) {
-    removed.current = mergeRemovals(removed.current, [{ id, at: Date.now() }]);
+  function deleteChat(id: string, withUndo = false) {
+    const chat = archive.find((c) => c.id === id);
+    removed.current = mergeRemovals(removed.current, [{ id, at: nowMs() }]);
     saveRemoved(removed.current);
     setArchive((prev) => removeChat(prev, id));
     setConfirmDeleteId(null);
     setViewingId(null);
+    // a swipe has no "are you sure", so it can be taken back; the restored copy is newer than the deletion everywhere
+    if (withUndo && chat) {
+      toast("השיחה נמחקה", { label: "ביטול", run: () => setArchive((prev) => upsertChat(prev, { ...chat, updated: nowMs() })) });
+    }
   }
 
   // opening the agent: the current conversation, or a clean one after a long pause
@@ -645,19 +743,22 @@ export function AgentChat({ open, onClose }: { open: boolean; onClose: () => voi
             {previous.length === 0 && (
               <p className="pt-8 text-center text-slate-500">עוד אין שיחות קודמות. כשתתחיל שיחה חדשה, הקודמת תישמר כאן.</p>
             )}
+            {previous.length > 0 && <p className="text-center text-xs text-slate-400">החלק שיחה הצידה כדי למחוק אותה</p>}
             <ul className="space-y-2">
               {previous.map((c) => (
                 <li key={c.id}>
-                  <button
-                    type="button"
-                    onClick={() => setViewingId(c.id)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-start hover:bg-slate-50"
-                  >
-                    <div className="truncate font-medium text-slate-900">{titleOf(c)}</div>
-                    <div className="mt-0.5 text-xs text-slate-500">
-                      {whenLabel(c.updated)} · {c.messages.length} הודעות
-                    </div>
-                  </button>
+                  <SwipeToDelete onDelete={() => deleteChat(c.id, true)}>
+                    <button
+                      type="button"
+                      onClick={() => setViewingId(c.id)}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-start hover:bg-slate-50"
+                    >
+                      <div className="truncate font-medium text-slate-900">{titleOf(c)}</div>
+                      <div className="mt-0.5 text-xs text-slate-500">
+                        {whenLabel(c.updated)} · {c.messages.length} הודעות
+                      </div>
+                    </button>
+                  </SwipeToDelete>
                 </li>
               ))}
             </ul>
