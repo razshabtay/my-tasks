@@ -490,7 +490,9 @@ function BoardColumn({
       aria-label={col.title}
       className={cn(
         "shrink-0 snap-start snap-always rounded-2xl border p-2.5 transition-colors md:snap-normal",
-        single ? "w-full max-w-xl" : "w-full md:w-72",
+        // a phone day is as wide as the screen's content. Written in screen units, not as a percentage: iOS Safari re-snaps a snapping
+        // row whose items have percentage widths every time the layout changes (a task moved or checked off), which can pin the board to its first day
+        single ? "w-full max-w-xl" : "w-[calc(100vw-2rem)] md:w-72",
         col.tone === "today" ? "border-emerald-200 bg-emerald-50/60" : "border-slate-200 bg-slate-50/80",
         highlight && "border-indigo-400 bg-indigo-50 ring-2 ring-indigo-300",
       )}
