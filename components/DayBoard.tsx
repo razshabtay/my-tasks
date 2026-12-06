@@ -190,51 +190,67 @@ export function DayBoard({
 
   // On a wide screen the board is no taller than the screen, so its sideways scroll bar is always in view (not at the bottom of the
   // longest day, hundreds of pixels down) and the days scroll up and down inside it; two arrows at the middle of what is on screen
-  // move the board a few days at a time. A phone keeps one day per screen and the page's own scrolling.
+  // move the board a few days at a time. A phone keeps one day per screen and the page's own scrolling: nothing below runs there
+  // (no observers, no scroll listeners), so the phone board behaves exactly as it did before this was added.
   useEffect(() => {
     const el = boardRef.current;
     if (!el) return;
     const wide = window.matchMedia("(min-width: 768px)");
-    const place = () => {
-      const bar = arrowsRef.current;
-      if (!bar) return;
-      const rect = el.getBoundingClientRect();
-      const top = Math.max(rect.top, 0);
-      const bottom = Math.min(rect.bottom, window.innerHeight);
-      bar.style.top = `${Math.max((top + bottom) / 2 - rect.top, 0)}px`;
+    const start = () => {
+      const place = () => {
+        const bar = arrowsRef.current;
+        if (!bar) return;
+        const rect = el.getBoundingClientRect();
+        const top = Math.max(rect.top, 0);
+        const bottom = Math.min(rect.bottom, window.innerHeight);
+        bar.style.top = `${Math.max((top + bottom) / 2 - rect.top, 0)}px`;
+      };
+      const measure = () => {
+        if (!single) {
+          const top = el.getBoundingClientRect().top + window.scrollY;
+          const room = window.innerHeight - 96; // never taller than the screen
+          const height = Math.min(room, Math.max(window.innerHeight - top - 16, MIN_BOARD_HEIGHT));
+          const next = `${Math.round(height)}px`;
+          if (el.style.maxHeight !== next) el.style.maxHeight = next;
+        } else if (el.style.maxHeight) {
+          el.style.maxHeight = "";
+        }
+        const max = el.scrollWidth - el.clientWidth;
+        const rtl = getComputedStyle(el).direction === "rtl";
+        const at = el.scrollLeft; // right-to-left: 0 at the first day, going negative towards the last
+        const canLeft = rtl ? at > 2 - max : at > 2;
+        const canRight = rtl ? at < -2 : at < max - 2;
+        const show = max > 4;
+        const next = { left: show && canLeft, right: show && canRight };
+        setEdges((p) => (p.left === next.left && p.right === next.right ? p : next));
+        place();
+      };
+      const watcher = new ResizeObserver(measure); // also runs once on start
+      watcher.observe(el);
+      watcher.observe(document.body); // what sits above the board changed (filters opened, a bar appeared)
+      [...el.children].forEach((c) => watcher.observe(c));
+      el.addEventListener("scroll", measure, { passive: true });
+      window.addEventListener("scroll", place, { passive: true });
+      window.addEventListener("resize", measure);
+      return () => {
+        watcher.disconnect();
+        el.removeEventListener("scroll", measure);
+        window.removeEventListener("scroll", place);
+        window.removeEventListener("resize", measure);
+      };
     };
-    const measure = () => {
-      if (wide.matches && !single) {
-        const top = el.getBoundingClientRect().top + window.scrollY;
-        const room = window.innerHeight - 96; // never taller than the screen
-        const height = Math.min(room, Math.max(window.innerHeight - top - 16, MIN_BOARD_HEIGHT));
-        const next = `${Math.round(height)}px`;
-        if (el.style.maxHeight !== next) el.style.maxHeight = next;
-      } else if (el.style.maxHeight) {
-        el.style.maxHeight = "";
-      }
-      const max = el.scrollWidth - el.clientWidth;
-      const rtl = getComputedStyle(el).direction === "rtl";
-      const at = el.scrollLeft; // right-to-left: 0 at the first day, going negative towards the last
-      const canLeft = rtl ? at > 2 - max : at > 2;
-      const canRight = rtl ? at < -2 : at < max - 2;
-      const show = wide.matches && max > 4;
-      const next = { left: show && canLeft, right: show && canRight };
-      setEdges((p) => (p.left === next.left && p.right === next.right ? p : next));
-      place();
+    let stop: (() => void) | null = null;
+    const apply = () => {
+      stop?.();
+      stop = null;
+      if (wide.matches) stop = start();
+      else el.style.maxHeight = ""; // turned to a phone-sized window (or a phone turned upright): back to the page's own height
     };
-    const watcher = new ResizeObserver(measure); // also runs once on start
-    watcher.observe(el);
-    watcher.observe(document.body); // what sits above the board changed (filters opened, a bar appeared)
-    [...el.children].forEach((c) => watcher.observe(c));
-    el.addEventListener("scroll", measure, { passive: true });
-    window.addEventListener("scroll", place, { passive: true });
-    window.addEventListener("resize", measure);
+    apply();
+    wide.addEventListener("change", apply);
     return () => {
-      watcher.disconnect();
-      el.removeEventListener("scroll", measure);
-      window.removeEventListener("scroll", place);
-      window.removeEventListener("resize", measure);
+      wide.removeEventListener("change", apply);
+      stop?.();
     };
   }, [single, columns.length]);
 
@@ -393,7 +409,7 @@ export function DayBoard({
       <div
         ref={boardRef}
         className={cn(
-          "-mx-4 flex scroll-px-4 items-start gap-8 overflow-x-auto overscroll-x-contain px-4 pb-4 md:-mx-8 md:scroll-px-8 md:gap-3 md:px-8",
+          "-mx-4 flex scroll-px-4 items-start gap-8 overflow-x-auto px-4 pb-4 md:-mx-8 md:scroll-px-8 md:gap-3 md:overscroll-x-contain md:px-8",
           active ? "snap-none" : "snap-x snap-mandatory md:snap-none",
         )}
       >
@@ -499,9 +515,10 @@ function BoardColumn({
     >
       <header
         className={cn(
-          // stays at the top of the board while the day's tasks scroll under it (solid colour so they do not show through)
-          "sticky top-0 z-10 -mx-1 -mt-1 mb-1 flex items-baseline gap-2 rounded-lg px-2 pb-1.5 pt-1",
-          highlight ? "bg-indigo-50" : col.tone === "today" ? "bg-emerald-50" : "bg-slate-50",
+          // wide screens only: stays at the top of the board while the day's tasks scroll under it (solid colour so they do not show
+          // through). A phone has no inner scrolling, and a sticky header inside its swipeable row is a risk for iOS for nothing.
+          "mb-2 flex items-baseline gap-2 px-1 md:sticky md:top-0 md:z-10 md:-mx-1 md:-mt-1 md:mb-1 md:rounded-lg md:px-2 md:pb-1.5 md:pt-1",
+          highlight ? "md:bg-indigo-50" : col.tone === "today" ? "md:bg-emerald-50" : "md:bg-slate-50",
         )}
       >
         <h3

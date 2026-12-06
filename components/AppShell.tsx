@@ -82,6 +82,16 @@ export function AppShell() {
     [today, toast],
   );
 
+  // The app opens from the copy saved on the device and fetches the newest one behind it (see public/sw.js): say when one arrived
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    const onMessage = (e: MessageEvent) => {
+      if (e.data?.type === "new-version") toast("יש גרסה חדשה של האפליקציה", { label: "רענן", run: () => window.location.reload() });
+    };
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+  }, [toast]);
+
   // Botti wrote something while the app is open
   useInboxToasts(app.ready, (count, last) => {
     const text = count > 1 ? `בוטי שלח ${count} הודעות` : last.added.length ? `בוטי הוסיף: ${last.added[0]}` : "בוטי שלח הודעה";

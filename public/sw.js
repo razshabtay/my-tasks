@@ -8,17 +8,21 @@ const ASSETS = `assets-${VERSION}`;
 const PHOTOS = `photos-${VERSION}`;
 const KEEP = [SHELL, ASSETS, PHOTOS];
 
+/** Fetches the hashed JS/CSS a document references into the assets cache (the ones already there are skipped). */
+async function warmAssets(html) {
+  const urls = new Set();
+  for (const m of html.matchAll(/(?:src|href)="(\/_next\/static\/[^"]+)"/g)) urls.add(m[1]);
+  const assets = await caches.open(ASSETS);
+  await Promise.all([...urls].map(async (u) => ((await assets.match(u)) ? null : assets.add(u).catch(() => {}))));
+}
+
 async function precacheShell() {
   const cache = await caches.open(SHELL);
   const res = await fetch("/", { cache: "reload" });
   if (!res.ok) return;
   await cache.put("/", res.clone());
   // Warm the hashed JS/CSS the document references, so the very first offline launch works.
-  const html = await res.text();
-  const urls = new Set();
-  for (const m of html.matchAll(/(?:src|href)="(\/_next\/static\/[^"]+)"/g)) urls.add(m[1]);
-  const assets = await caches.open(ASSETS);
-  await Promise.all([...urls].map((u) => assets.add(u).catch(() => {})));
+  await warmAssets(await res.text());
   await Promise.all(["/icon-192.png", "/icon-512.png", "/manifest.webmanifest"].map((u) => cache.add(u).catch(() => {})));
 }
 
@@ -51,6 +55,34 @@ async function networkFirstShell(request) {
   }
 }
 
+/**
+ * Opening the app: the saved document is shown at once, whatever the connection is like (the data is on the device anyway), and a
+ * fresh copy is fetched behind it for the next launch. Waiting for the network first made every launch on a slow connection wait
+ * for it (up to 4 s) before anything appeared. When the fresh copy differs, its scripts are saved too and the open page is told, so
+ * it can offer to reload.
+ */
+async function openShell(event) {
+  const cache = await caches.open(SHELL);
+  const saved = await cache.match("/", { ignoreSearch: true });
+  if (!saved) return networkFirstShell(event.request); // very first visit: nothing saved yet
+  event.waitUntil(refreshShell(cache, saved.clone())); // a copy: the page is reading `saved` itself
+  return saved;
+}
+
+async function refreshShell(cache, saved) {
+  try {
+    const res = await fetch("/", { cache: "no-cache" });
+    if (!res.ok) return;
+    const html = await res.clone().text();
+    const changed = html !== (await saved.text());
+    await warmAssets(html); // before the new document is saved, so it never points at scripts this device does not have
+    await cache.put("/", res);
+    if (changed) for (const c of await self.clients.matchAll({ type: "window" })) c.postMessage({ type: "new-version" });
+  } catch {
+    /* offline or slow: the saved copy keeps serving */
+  }
+}
+
 async function cacheFirst(request, cacheName) {
   const cache = await caches.open(cacheName);
   const hit = await cache.match(request);
@@ -79,7 +111,7 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
 
   if (request.mode === "navigate") {
-    event.respondWith(networkFirstShell(request));
+    event.respondWith(url.pathname === "/" ? openShell(event) : networkFirstShell(request));
     return;
   }
   if (url.pathname.startsWith("/api/attachments/")) {
