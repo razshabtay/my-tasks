@@ -28,6 +28,9 @@ export async function POST(req: Request) {
     body: JSON.stringify({
       model: process.env.OPENROUTER_STT_MODEL || DEFAULT_STT_MODEL,
       max_tokens: 1500,
+      // Transcription needs no "thinking". Measured on production: the default spent ~270-370 reasoning tokens on a ~20-token
+      // answer (about 40% of the wait and ~80% of the cost). Reasoning cannot be switched off on this model, "low" gives 0.
+      reasoning: { effort: "low" },
       messages: [
         {
           role: "user",
