@@ -42,6 +42,8 @@ const STEP_FIRST_MS = 350;
 const STEP_NEXT_MS = 900;
 const GLIDE_ZONE = 96;
 const GLIDE_SPEED = 520;
+/** the board never gets shorter than this on a wide screen, even when a lot sits above it */
+const MIN_BOARD_HEIGHT = 420;
 
 /** Scroll the board so the next day in the given direction (-1 = the left side, +1 = the right side) sits in the middle of the screen. */
 function stepBoard(board: HTMLElement, dir: -1 | 1) {
@@ -92,7 +94,10 @@ export function DayBoard({
   const [order, setOrder] = useState<Order | null>(null);
   const [active, setActive] = useState<{ task: Task; width?: number; origin: string } | null>(null);
   const boardRef = useRef<HTMLDivElement>(null);
+  const arrowsRef = useRef<HTMLDivElement>(null);
   const pointerX = useRef<number | null>(null);
+  const pointerY = useRef<number | null>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
   const dragging = active !== null;
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
@@ -106,13 +111,17 @@ export function DayBoard({
     // the real finger/mouse position (the library's own drag offset also counts the board's scrolling, which would drift)
     const track = (ev: Event) => {
       const c = getEventCoordinates(ev);
-      if (c) pointerX.current = c.x;
+      if (c) {
+        pointerX.current = c.x;
+        pointerY.current = c.y;
+      }
     };
     document.addEventListener("mousemove", track);
     document.addEventListener("touchmove", track, { passive: true });
     let raf = 0;
     let last = performance.now();
     let carry = 0;
+    let carryY = 0;
     let edge = 0; // which side the card is held at now (0 = none)
     let since = 0; // when it got there
     let stepped = false; // already stepped a day during this hold
@@ -149,6 +158,24 @@ export function DayBoard({
           }
         }
       }
+      // the board is as tall as the screen on a wide display and scrolls up and down inside itself: glide that way too
+      const y = pointerY.current;
+      if (y !== null && el.scrollHeight > el.clientHeight + 1) {
+        const rect = el.getBoundingClientRect();
+        const top = Math.max(rect.top, 0);
+        const bottom = Math.min(rect.bottom, window.innerHeight);
+        const zone = Math.min(GLIDE_ZONE, (bottom - top) / 4);
+        const dir = y < top + zone ? -1 : y > bottom - zone ? 1 : 0;
+        if (dir) {
+          const depth = Math.min(dir < 0 ? (top + zone - y) / zone : (y - (bottom - zone)) / zone, 1);
+          carryY += dir * depth * depth * GLIDE_SPEED * dt;
+          const whole = Math.trunc(carryY);
+          if (whole) {
+            el.scrollTop += whole;
+            carryY -= whole;
+          }
+        }
+      }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -157,8 +184,64 @@ export function DayBoard({
       document.removeEventListener("mousemove", track);
       document.removeEventListener("touchmove", track);
       pointerX.current = null;
+      pointerY.current = null;
     };
   }, [dragging]);
+
+  // On a wide screen the board is no taller than the screen, so its sideways scroll bar is always in view (not at the bottom of the
+  // longest day, hundreds of pixels down) and the days scroll up and down inside it; two arrows at the middle of what is on screen
+  // move the board a few days at a time. A phone keeps one day per screen and the page's own scrolling.
+  useEffect(() => {
+    const el = boardRef.current;
+    if (!el) return;
+    const wide = window.matchMedia("(min-width: 768px)");
+    const place = () => {
+      const bar = arrowsRef.current;
+      if (!bar) return;
+      const rect = el.getBoundingClientRect();
+      const top = Math.max(rect.top, 0);
+      const bottom = Math.min(rect.bottom, window.innerHeight);
+      bar.style.top = `${Math.max((top + bottom) / 2 - rect.top, 0)}px`;
+    };
+    const measure = () => {
+      if (wide.matches && !single) {
+        const top = el.getBoundingClientRect().top + window.scrollY;
+        const room = window.innerHeight - 96; // never taller than the screen
+        const height = Math.min(room, Math.max(window.innerHeight - top - 16, MIN_BOARD_HEIGHT));
+        const next = `${Math.round(height)}px`;
+        if (el.style.maxHeight !== next) el.style.maxHeight = next;
+      } else if (el.style.maxHeight) {
+        el.style.maxHeight = "";
+      }
+      const max = el.scrollWidth - el.clientWidth;
+      const rtl = getComputedStyle(el).direction === "rtl";
+      const at = el.scrollLeft; // right-to-left: 0 at the first day, going negative towards the last
+      const canLeft = rtl ? at > 2 - max : at > 2;
+      const canRight = rtl ? at < -2 : at < max - 2;
+      const show = wide.matches && max > 4;
+      const next = { left: show && canLeft, right: show && canRight };
+      setEdges((p) => (p.left === next.left && p.right === next.right ? p : next));
+      place();
+    };
+    const watcher = new ResizeObserver(measure); // also runs once on start
+    watcher.observe(el);
+    watcher.observe(document.body); // what sits above the board changed (filters opened, a bar appeared)
+    [...el.children].forEach((c) => watcher.observe(c));
+    el.addEventListener("scroll", measure, { passive: true });
+    window.addEventListener("scroll", place, { passive: true });
+    window.addEventListener("resize", measure);
+    return () => {
+      watcher.disconnect();
+      el.removeEventListener("scroll", measure);
+      window.removeEventListener("scroll", place);
+      window.removeEventListener("resize", measure);
+    };
+  }, [single, columns.length]);
+
+  function nudge(dir: -1 | 1) {
+    const el = boardRef.current;
+    el?.scrollBy({ left: dir * el.clientWidth * 0.75, behavior: "smooth" });
+  }
 
   const byId = useMemo(() => new Map(columns.flatMap((c) => c.tasks).map((t) => [t.id, t])), [columns]);
   const dropColumns = useMemo(() => new Set(columns.filter((c) => c.drop).map((c) => c.key)), [columns]);
@@ -184,7 +267,9 @@ export function DayBoard({
   function onDragStart(e: DragStartEvent) {
     const task = byId.get(String(e.active.id));
     if (!task) return;
-    pointerX.current = getEventCoordinates(e.activatorEvent)?.x ?? null;
+    const start = getEventCoordinates(e.activatorEvent);
+    pointerX.current = start?.x ?? null;
+    pointerY.current = start?.y ?? null;
     const snapshot: Order = Object.fromEntries(columns.map((c) => [c.key, c.tasks.map((t) => t.id)]));
     setOrder(snapshot);
     setActive({ task, width: e.active.rect.current.initial?.width, origin: containerOf(snapshot, task.id) ?? "" });
@@ -304,10 +389,11 @@ export function DayBoard({
         setActive(null);
       }}
     >
+      <div className="relative">
       <div
         ref={boardRef}
         className={cn(
-          "-mx-4 flex scroll-px-4 items-start gap-8 overflow-x-auto px-4 pb-4 md:-mx-8 md:scroll-px-8 md:gap-3 md:px-8",
+          "-mx-4 flex scroll-px-4 items-start gap-8 overflow-x-auto overscroll-x-contain px-4 pb-4 md:-mx-8 md:scroll-px-8 md:gap-3 md:px-8",
           active ? "snap-none" : "snap-x snap-mandatory md:snap-none",
         )}
       >
@@ -341,6 +427,29 @@ export function DayBoard({
           </BoardColumn>
         ))}
       </div>
+      <div ref={arrowsRef} className="pointer-events-none absolute inset-x-0 top-1/2 z-20 hidden h-0 md:block">
+        {edges.left && !active && (
+          <button
+            type="button"
+            onClick={() => nudge(-1)}
+            aria-label="גלול שמאלה לימים הבאים"
+            className="pointer-events-auto absolute -left-4 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-slate-600 shadow-lg hover:bg-white hover:text-slate-900"
+          >
+            <Chevron dir="left" />
+          </button>
+        )}
+        {edges.right && !active && (
+          <button
+            type="button"
+            onClick={() => nudge(1)}
+            aria-label="גלול ימינה לימים הקודמים"
+            className="pointer-events-auto absolute -right-4 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-slate-600 shadow-lg hover:bg-white hover:text-slate-900"
+          >
+            <Chevron dir="right" />
+          </button>
+        )}
+      </div>
+      </div>
       <DragOverlay dropAnimation={null}>
         {active ? (
           <div style={{ width: active.width }} className="rotate-1 opacity-95 shadow-xl [&>div]:shadow-xl">
@@ -350,6 +459,14 @@ export function DayBoard({
       </DragOverlay>
     </DndContext>
     </>
+  );
+}
+
+function Chevron({ dir }: { dir: "left" | "right" }) {
+  return (
+    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d={dir === "left" ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7"} />
+    </svg>
   );
 }
 
@@ -378,7 +495,13 @@ function BoardColumn({
         highlight && "border-indigo-400 bg-indigo-50 ring-2 ring-indigo-300",
       )}
     >
-      <header className="mb-2 flex items-baseline gap-2 px-1">
+      <header
+        className={cn(
+          // stays at the top of the board while the day's tasks scroll under it (solid colour so they do not show through)
+          "sticky top-0 z-10 -mx-1 -mt-1 mb-1 flex items-baseline gap-2 rounded-lg px-2 pb-1.5 pt-1",
+          highlight ? "bg-indigo-50" : col.tone === "today" ? "bg-emerald-50" : "bg-slate-50",
+        )}
+      >
         <h3
           className={cn(
             "text-[15px] font-bold",
