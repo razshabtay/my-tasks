@@ -1,4 +1,5 @@
 import { DAY_LONG, weekday } from "../dates";
+import { trackUsage } from "../usage-server";
 import { priorityLegend, runTool, toolDefs, type AgentCtx, type PendingInfo } from "./tools";
 
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
@@ -122,7 +123,8 @@ export async function runAgent(input: { messages: ChatMsg[]; ctx: AgentCtx; tz: 
       console.error("openrouter error", res.status, body);
       throw new AgentError("הסוכן לא זמין כרגע. נסה שוב עוד רגע.", 502);
     }
-    const json = (await res.json().catch(() => null)) as { choices?: { message?: ORMessage }[] } | null;
+    const json = (await res.json().catch(() => null)) as { choices?: { message?: ORMessage }[]; usage?: unknown } | null;
+    trackUsage(input.ctx.source === "grok" ? "botti" : "agent", model, json?.usage);
     const msg = json?.choices?.[0]?.message;
     if (!msg) throw new AgentError("תשובה לא תקינה מהסוכן.", 502);
 

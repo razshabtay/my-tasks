@@ -1,4 +1,5 @@
 import { clientIp, rateLimit } from "@/lib/guard";
+import { trackUsage } from "@/lib/usage-server";
 
 export const maxDuration = 60;
 
@@ -61,7 +62,8 @@ export async function POST(req: Request) {
     if (upstream) console.error("transcribe error", upstream.status, (await upstream.text().catch(() => "")).slice(0, 500));
     return Response.json({ error: "התמלול נכשל. נסה שוב." }, { status: 502 });
   }
-  const json = (await upstream.json().catch(() => null)) as { choices?: { message?: { content?: unknown } }[] } | null;
+  const json = (await upstream.json().catch(() => null)) as { choices?: { message?: { content?: unknown } }[]; usage?: unknown } | null;
+  trackUsage("transcribe", model, json?.usage);
   const content = json?.choices?.[0]?.message?.content;
   const text = typeof content === "string" ? content.trim() : "";
   return Response.json({ text });

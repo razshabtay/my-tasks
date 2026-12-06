@@ -104,6 +104,18 @@ CREATE TABLE IF NOT EXISTS agent_chats (
   deleted boolean NOT NULL DEFAULT false
 );
 
+-- what each paid AI call cost (as reported by OpenRouter), so the weekly report can say what the money went on
+CREATE TABLE IF NOT EXISTS ai_usage (
+  id bigserial PRIMARY KEY,
+  ts bigint NOT NULL,
+  feature text NOT NULL,
+  model text NOT NULL,
+  cost double precision NOT NULL DEFAULT 0,
+  prompt_tokens integer NOT NULL DEFAULT 0,
+  completion_tokens integer NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ai_usage_ts_idx ON ai_usage (ts);
+
 CREATE TABLE IF NOT EXISTS kv (
   key text PRIMARY KEY,
   value jsonb NOT NULL,
