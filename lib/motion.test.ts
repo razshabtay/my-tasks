@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { confettiPieces, countValue, easeOutCubic, staggerDelay } from "./motion";
+import { confettiPieces, countValue, easeOutCubic, staggerDelay, swingStep, swingTarget } from "./motion";
 
 describe("staggerDelay", () => {
   it("steps by 30ms and stops growing after the tenth card", () => {
@@ -57,5 +57,26 @@ describe("confettiPieces", () => {
   it("throws pieces outwards: most land away from the start", () => {
     const pieces = confettiPieces(20, 100);
     expect(pieces.filter((p) => Math.hypot(p.dx, p.dy) > 20).length).toBeGreaterThan(10);
+  });
+});
+
+describe("the held card's swing", () => {
+  it("leans with the hand, but never more than the limit", () => {
+    expect(swingTarget(1.5, 0)).toBe(1.5);
+    expect(swingTarget(1.5, 450)).toBeGreaterThan(1.5);
+    expect(swingTarget(1.5, -450)).toBeLessThan(1.5);
+    expect(swingTarget(1.5, 100000)).toBe(1.5 + 14);
+    expect(swingTarget(1.5, -100000)).toBe(1.5 - 14);
+  });
+  it("swings past the target, then settles on it", () => {
+    let s = { angle: 0, spin: 0 };
+    let peak = 0;
+    for (let i = 0; i < 60 * 3; i++) {
+      s = swingStep(s.angle, s.spin, 10, 1 / 60);
+      peak = Math.max(peak, s.angle);
+    }
+    expect(peak).toBeGreaterThan(10.5);
+    expect(Math.abs(s.angle - 10)).toBeLessThan(0.05);
+    expect(Math.abs(s.spin)).toBeLessThan(0.5);
   });
 });

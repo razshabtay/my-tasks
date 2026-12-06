@@ -26,6 +26,7 @@ import { MANUAL_BASE, isManual } from "@/lib/priority";
 import { followDueChange } from "@/lib/recurrence";
 import { getState, resetManualOrder, restoreTask, updateTask } from "@/lib/store";
 import type { Task } from "@/lib/types";
+import { DragCard } from "./DragCard";
 import { TaskRow } from "./TaskRow";
 import { cn, useUI } from "./ui";
 
@@ -469,9 +470,9 @@ export function DayBoard({
       </div>
       <DragOverlay dropAnimation={null}>
         {active ? (
-          <div style={{ width: active.width }} className="rotate-1 opacity-95 shadow-xl [&>div]:shadow-xl">
+          <DragCard pointerX={pointerX} width={active.width}>
             <TaskRow task={active.task} showSpace={showSpace} compact showDue />
-          </div>
+          </DragCard>
         ) : null}
       </DragOverlay>
     </DndContext>
@@ -504,10 +505,11 @@ function BoardColumn({
       ref={setNodeRef}
       aria-label={col.title}
       className={cn(
-        "shrink-0 snap-start snap-always rounded-2xl border p-2.5 transition-colors md:snap-normal",
+        // the day a card is held over swells a little (scale does not move anything else)
+        "shrink-0 snap-start snap-always rounded-2xl border p-2.5 transition-[background-color,border-color,box-shadow,scale] duration-300 ease-[var(--ease-soft)] md:snap-normal",
         "w-full md:w-72",
         col.tone === "today" ? "border-emerald-200 bg-emerald-50/60" : "border-slate-200 bg-slate-50/80",
-        highlight && "border-indigo-400 bg-indigo-50 ring-2 ring-indigo-300",
+        highlight && "scale-[1.02] border-indigo-400 bg-indigo-50 ring-2 ring-indigo-300",
       )}
     >
       <header
@@ -543,9 +545,13 @@ function SortableTask({ task, index, showDue, showSpace }: { task: Task; index: 
       // the slot a ticked card closes up (see collapseCard); its `transform` belongs to dnd-kit, so the entrance plays on the inner div
       data-slot
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={cn("select-none [-webkit-touch-callout:none]", isDragging && "opacity-30")}
+      className="select-none [-webkit-touch-callout:none]"
     >
-      <div className="fx-card-in" style={{ animationDelay: `${staggerDelay(index)}ms` }}>
+      {/* the card left behind while it is in the hand fades down, and comes back up when it lands */}
+      <div
+        className={cn("fx-card-in transition-opacity duration-300", isDragging && "opacity-30")}
+        style={{ animationDelay: `${staggerDelay(index)}ms` }}
+      >
         <TaskRow task={task} showSpace={showSpace} compact showDue={showDue} />
       </div>
     </div>

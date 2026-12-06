@@ -210,7 +210,10 @@ export function AppShell() {
           </header>
 
           <main className="px-4 py-5 pb-32 md:px-8 md:py-8">
-            {route.name === "space" ? <SpaceView key={route.id} spaceId={route.id} /> : <Dashboard />}
+            {/* a new page rises into place when you go to another space or back to the dashboard */}
+            <div key={route.name === "space" ? `space:${route.id}` : "dashboard"} className="fx-page-in">
+              {route.name === "space" ? <SpaceView key={route.id} spaceId={route.id} /> : <Dashboard />}
+            </div>
           </main>
         </div>
       </div>

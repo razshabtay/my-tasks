@@ -11,7 +11,14 @@ export function TaskList({ tasks, showSpace = false, empty }: { tasks: Task[]; s
   const order = usePriorities();
   const sorted = useMemo(() => tasks.filter((t) => !t.deleted).sort(order.compareTasks), [tasks, order]);
   if (!sorted.length) {
-    return <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-slate-500">{empty}</div>;
+    return (
+      <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-slate-500">
+        <div className="fx-bob mb-2 text-3xl" aria-hidden>
+          🌱
+        </div>
+        <div>{empty}</div>
+      </div>
+    );
   }
   return (
     <div className="max-w-3xl space-y-2">

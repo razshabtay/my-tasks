@@ -7,6 +7,7 @@ import { tasksOf, updateSpace, useAppState, usePriorities } from "@/lib/store";
 import { DayBoard } from "./DayBoard";
 import { FilterBar, useStoredFilters } from "./FilterBar";
 import { NoteEditor } from "./NoteEditor";
+import { SlidingPill } from "./SlidingPill";
 import { TaskList } from "./TaskList";
 import { cn, useUI } from "./ui";
 
@@ -70,7 +71,8 @@ export function SpaceView({ spaceId }: { spaceId: string }) {
         </button>
       </div>
 
-      <div className="mb-4 flex max-w-3xl gap-1 rounded-xl bg-slate-200/60 p-1" role="tablist">
+      <div className="relative mb-4 flex max-w-3xl gap-1 overflow-hidden rounded-xl bg-slate-200/60 p-1" role="tablist">
+        <SlidingPill index={TABS.findIndex((t) => t.key === tab)} count={TABS.length} pad={0.25} gap={0.25} className="rounded-lg bg-white shadow-sm" />
         {TABS.map((t) => (
           <button
             key={t.key}
@@ -78,10 +80,7 @@ export function SpaceView({ spaceId }: { spaceId: string }) {
             role="tab"
             aria-selected={tab === t.key}
             onClick={() => setTab(t.key)}
-            className={cn(
-              "flex-1 rounded-lg px-2 py-2 text-sm font-medium transition",
-              tab === t.key ? "bg-white text-slate-900 shadow-sm" : "text-slate-600",
-            )}
+            className={cn("relative flex-1 rounded-lg px-2 py-2 text-sm font-medium", tab === t.key ? "text-slate-900" : "text-slate-600")}
           >
             {t.label}
           </button>
@@ -90,16 +89,19 @@ export function SpaceView({ spaceId }: { spaceId: string }) {
 
       {tab !== "note" && <FilterBar filters={filters} onChange={setFilters} tasks={tasks} />}
 
-      {tab === "note" ? (
-        <NoteEditor key={space.id} initial={space.note} onSave={(note) => updateSpace(space.id, { note })} />
-      ) : tab === "all" ? (
-        <TaskList
-          tasks={filtered}
-          empty={countActive(filters) > 0 ? "אין משימות שמתאימות לסינון." : "אין משימות עדיין. לחץ על ״משימה חדשה״ כדי להתחיל."}
-        />
-      ) : (
-        <DayBoard key={tab} columns={columns} firstSpace={space.id} showSpace={false} />
-      )}
+      {/* each tab rises into place when it is picked */}
+      <div key={tab} className="fx-view-in">
+        {tab === "note" ? (
+          <NoteEditor key={space.id} initial={space.note} onSave={(note) => updateSpace(space.id, { note })} />
+        ) : tab === "all" ? (
+          <TaskList
+            tasks={filtered}
+            empty={countActive(filters) > 0 ? "אין משימות שמתאימות לסינון." : "אין משימות עדיין. לחץ על ״משימה חדשה״ כדי להתחיל."}
+          />
+        ) : (
+          <DayBoard columns={columns} firstSpace={space.id} showSpace={false} />
+        )}
+      </div>
     </div>
   );
 }

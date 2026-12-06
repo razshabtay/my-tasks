@@ -8,6 +8,7 @@ import { CountUp } from "./CountUp";
 import { DayBoard } from "./DayBoard";
 import { FilterBar, useStoredFilters } from "./FilterBar";
 import { NoteEditor } from "./NoteEditor";
+import { SlidingPill } from "./SlidingPill";
 import { TaskList } from "./TaskList";
 import { cn, useUI } from "./ui";
 
@@ -121,6 +122,8 @@ export function Dashboard() {
         </div>
       </div>
 
+      {/* each view rises into place when it is picked */}
+      <div key={view} className="fx-view-in">
       {view === "note" ? (
         <NoteEditor initial={getSetting<string>(NOTE_SETTING, "")} onSave={(text) => setSetting(NOTE_SETTING, text)} />
       ) : selected.size === 0 ? (
@@ -133,17 +136,19 @@ export function Dashboard() {
         <>
           <div className="mb-3 flex items-center gap-3">
             <h2 className="text-sm font-semibold text-slate-700">הימים הקרובים</h2>
-            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs" role="group" aria-label="כמה ימים להציג">
+            <div
+              className="relative grid grid-cols-2 overflow-hidden rounded-lg border border-slate-200 bg-white p-0.5 text-xs"
+              role="group"
+              aria-label="כמה ימים להציג"
+            >
+              <SlidingPill index={DAY_OPTIONS.findIndex((n) => n === days)} count={DAY_OPTIONS.length} pad={0.125} className="rounded-md bg-slate-900" />
               {DAY_OPTIONS.map((n) => (
                 <button
                   key={n}
                   type="button"
                   onClick={() => setSetting(DAYS_SETTING, n)}
                   aria-pressed={days === n}
-                  className={cn(
-                    "rounded-md px-3 py-1 font-medium transition",
-                    days === n ? "bg-slate-900 text-white" : "text-slate-500",
-                  )}
+                  className={cn("relative rounded-md px-3 py-1 font-medium", days === n ? "text-white" : "text-slate-500")}
                 >
                   {n} ימים
                 </button>
@@ -154,6 +159,7 @@ export function Dashboard() {
           <DayBoard columns={columns} firstSpace={firstSpace} startKey={startKey} />
         </>
       )}
+      </div>
     </div>
   );
 }

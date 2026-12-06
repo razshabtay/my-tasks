@@ -271,11 +271,150 @@ button.flex-1:not(:disabled):not(.no-press):active {
   animation: fx-tick 260ms 110ms ease-out backwards;
 }
 
+/* ------------------------------------------------------------------ round 2 */
+
+/* the card in the hand: hops up when picked (its swing is drawn from code, see DragCard) */
+@keyframes fx-lift {
+  from {
+    scale: 1;
+    translate: 0 0;
+  }
+  to {
+    scale: 1.06;
+    translate: 0 -4px;
+  }
+}
+.fx-lift {
+  animation: fx-lift 380ms var(--ease-pop) forwards;
+}
+
+/* what is shown under the dashboard / a space changes, or the page changes: it rises into place (nothing is hidden, so the app never opens slower) */
+@keyframes fx-rise {
+  from {
+    translate: 0 18px;
+    scale: 0.985;
+  }
+  to {
+    translate: 0 0;
+    scale: 1;
+  }
+}
+.fx-view-in {
+  animation: fx-rise 480ms var(--ease-soft);
+}
+.fx-page-in {
+  animation: fx-rise 560ms var(--ease-settle);
+}
+
+/* the dark / white pill under a row of choices glides to the chosen one (a sliding pill: see SlidingPill) */
+.fx-pill {
+  transition: inset-inline-start 520ms var(--ease-soft);
+}
+
+/* the agent opens: it grows out of its button on a phone, slides in from the side on a wide screen */
+@keyframes fx-agent-grow {
+  from {
+    opacity: 0;
+    scale: 0.35;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+@keyframes fx-agent-slide {
+  from {
+    opacity: 0;
+    translate: -36px 0;
+    scale: 0.97;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+}
+.fx-agent-in {
+  transform-origin: calc(100% - 3.5rem) calc(100% - 2.5rem);
+  animation: fx-agent-grow 480ms var(--ease-soft);
+}
+@media (min-width: 768px) {
+  .fx-agent-in {
+    transform-origin: 0 100%;
+    animation-name: fx-agent-slide;
+  }
+}
+
+/* a new chat bubble pops in from its own side */
+@keyframes fx-bubble-from-start {
+  from {
+    opacity: 0;
+    translate: -22px 10px;
+    scale: 0.8;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+}
+@keyframes fx-bubble-from-end {
+  from {
+    opacity: 0;
+    translate: 22px 10px;
+    scale: 0.8;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+}
+/* the page is right-to-left: your own bubbles sit on the right, the agent's on the left */
+.fx-bubble-user {
+  animation: fx-bubble-from-end 420ms var(--ease-pop);
+}
+.fx-bubble-bot {
+  animation: fx-bubble-from-start 420ms var(--ease-pop);
+}
+
+/* "thinking" dots, and the little emoji that bobs in an empty place */
+@keyframes fx-dot {
+  0%,
+  60%,
+  100% {
+    translate: 0 0;
+  }
+  30% {
+    translate: 0 -6px;
+  }
+}
+.fx-dot {
+  display: inline-block;
+  animation: fx-dot 1s ease-in-out infinite;
+}
+@keyframes fx-bob {
+  0%,
+  100% {
+    translate: 0 0;
+    rotate: -5deg;
+  }
+  50% {
+    translate: 0 -9px;
+    rotate: 5deg;
+  }
+}
+.fx-bob {
+  display: inline-block;
+  animation: fx-bob 2.4s ease-in-out infinite;
+}
+
 /* last of all, so it wins: when the device asks for reduced motion, nothing here moves */
 @media (prefers-reduced-motion: reduce) {
   [class*="fx-"],
   .fx-tick path {
     animation: none !important;
+    transition: none !important;
   }
   button:not(:disabled):not(.no-press),
   button:not(:disabled):not(.no-press):active {

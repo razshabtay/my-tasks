@@ -72,12 +72,14 @@ function Bubbles({
 }) {
   return (
     <>
-      {messages.map((m) => (
+      {messages.map((m, i) => (
         <div key={m.id} className={cn("flex flex-col gap-2", m.role === "user" ? "items-start" : "items-end")}>
           {m.text && (
             <div
               className={cn(
                 "max-w-[88%] whitespace-pre-wrap rounded-2xl px-3.5 py-2 text-[0.9375rem] leading-relaxed",
+                // the newest bubble pops in from its own side
+                i === messages.length - 1 && (m.role === "user" ? "fx-bubble-user" : "fx-bubble-bot"),
                 m.role === "user"
                   ? "rounded-es-sm bg-indigo-600 text-white"
                   : m.kind === "error"
@@ -545,7 +547,7 @@ export function AgentChat({ open, onClose }: { open: boolean; onClose: () => voi
       aria-label="הסוכן"
       className={cn(
         "fixed inset-0 z-50 flex-col bg-white md:inset-y-0 md:left-0 md:right-auto md:w-[420px] md:border-r md:border-slate-200 md:shadow-2xl",
-        open ? "flex" : "hidden",
+        open ? "fx-agent-in flex" : "hidden",
       )}
       style={{ height: "100dvh" }}
     >
@@ -721,6 +723,9 @@ export function AgentChat({ open, onClose }: { open: boolean; onClose: () => voi
           <>
             {messages.length === 0 && (
               <div className="space-y-3 pt-4 text-center">
+                <div className="fx-bob text-4xl" aria-hidden>
+                  ✨
+                </div>
                 <p className="text-slate-600">אפשר לבקש ממני לקרוא, להוסיף, לעדכן ולמחוק משימות. גם בקול 🎤</p>
                 <div className="flex flex-wrap justify-center gap-2">
                   {SUGGESTIONS.map((s) => (
@@ -743,7 +748,12 @@ export function AgentChat({ open, onClose }: { open: boolean; onClose: () => voi
             {busy && (
               <div className="flex justify-end">
                 <div className="rounded-2xl rounded-ee-sm bg-slate-100 px-4 py-2 text-slate-500">
-                  <span className="animate-pulse">חושב…</span>
+                  חושב
+                  {[0, 1, 2].map((i) => (
+                    <span key={i} className="fx-dot" style={{ animationDelay: `${i * 150}ms` }}>
+                      .
+                    </span>
+                  ))}
                 </div>
               </div>
             )}

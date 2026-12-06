@@ -149,3 +149,14 @@ export function collapseCard(card: HTMLElement, slot: HTMLElement | null, ms: nu
     if (slot) slot.style.overflow = overflow;
   };
 }
+
+/** the angle the held card leans to: its resting angle plus a lean with the hand's sideways speed (px/s), never more than `max` degrees */
+export function swingTarget(rest: number, speed: number, max = 14): number {
+  return rest + Math.max(-max, Math.min(max, speed / 90));
+}
+
+/** one step of the jelly: a spring pulls `angle` towards `target`, so it overshoots and wobbles back (degrees, degrees per second, seconds) */
+export function swingStep(angle: number, spin: number, target: number, dt: number): { angle: number; spin: number } {
+  const nextSpin = spin + ((target - angle) * 220 - spin * 13) * dt;
+  return { angle: angle + nextSpin * dt, spin: nextSpin };
+}
