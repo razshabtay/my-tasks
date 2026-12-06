@@ -163,15 +163,27 @@ function SwipeToDelete({ onDelete, children }: { onDelete: () => void; children:
 
   return (
     <div className={cn("relative select-none overflow-hidden rounded-xl", dx !== 0 && "bg-red-600")}>
-      {dx !== 0 && (
-        <div className="absolute inset-0 flex items-center justify-between px-3 text-sm font-bold text-white">
-          <button type="button" onClick={onDelete} tabIndex={dx > 0 ? 0 : -1} className={cn("h-full px-3", dx > 0 ? "" : "invisible")}>
-            מחק
-          </button>
-          <button type="button" onClick={onDelete} tabIndex={dx < 0 ? 0 : -1} className={cn("h-full px-3", dx < 0 ? "" : "invisible")}>
-            מחק
-          </button>
-        </div>
+      {/* the red field under the row: the word sits on whichever side the row was pushed away from (physical left/right, so it
+          is the same in a right-to-left page) */}
+      {dx > 0 && (
+        <button
+          type="button"
+          onClick={onDelete}
+          style={{ width: dx }}
+          className="absolute inset-y-0 left-0 flex items-center justify-center overflow-hidden whitespace-nowrap text-base font-bold text-white"
+        >
+          מחק
+        </button>
+      )}
+      {dx < 0 && (
+        <button
+          type="button"
+          onClick={onDelete}
+          style={{ width: -dx }}
+          className="absolute inset-y-0 right-0 flex items-center justify-center overflow-hidden whitespace-nowrap text-base font-bold text-white"
+        >
+          מחק
+        </button>
       )}
       <div
         onPointerDown={onPointerDown}

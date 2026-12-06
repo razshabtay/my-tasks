@@ -77,11 +77,25 @@ export function israelDay(ms: number): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: REPORT_TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
 }
 
-/** The report goes out on Sunday morning (once), or a week and a day after the last one if a Sunday was missed. */
+/** The report goes out on Thursday at noon, Israel time. */
+export const REPORT_WEEKDAY = 4;
+export const REPORT_HOUR = 12;
+
+/** 0-23 in Israel. */
+export function israelHour(ms: number): number {
+  const h = new Intl.DateTimeFormat("en-GB", { timeZone: REPORT_TZ, hour: "2-digit", hourCycle: "h23" }).format(new Date(ms));
+  return Number(h) % 24;
+}
+
+/**
+ * True from Thursday 12:00 (once that day), or on any later day once more than a week has passed since the last report
+ * (the Thursday one failed). The cron job calls this twice a day, so the winter/summer clock change never misses the hour.
+ */
 export function reportDue(nowMs: number, lastDay: string | null): boolean {
+  if (israelHour(nowMs) < REPORT_HOUR) return false;
   const today = israelDay(nowMs);
   if (lastDay === today) return false;
-  if (weekday(today) === 0) return true;
+  if (weekday(today) === REPORT_WEEKDAY) return true;
   return lastDay !== null && diffDays(today, lastDay) >= 8;
 }
 
@@ -121,11 +135,14 @@ export interface ReportInput {
   /** all spend the app itself recorded, and when it started recording */
   trackedTotal: number;
   trackingSinceMs: number | null;
+  /** a test mail: says so in the subject */
+  test?: boolean;
 }
 
 export function buildReport(i: ReportInput): { subject: string; body: string } {
   const weekTotal = i.week.reduce((s, r) => s + r.cost, 0);
   const lines: string[] = [];
+  if (i.test) lines.push("זה מייל בדיקה. הדוח האמיתי יגיע כל יום חמישי ב-12:00.", "");
   lines.push(`דוח שבועי: כמה עולה ה-AI של "המשימות שלי"`, dayLabel(israelDay(i.nowMs)), "");
 
   const b = i.balance;
@@ -172,7 +189,9 @@ export function buildReport(i: ReportInput): { subject: string; body: string } {
     lines.push("", `הפירוט לפי נושא נספר מ-${dayLabel(israelDay(i.trackingSinceMs))}.` + (gap > 0.005 ? ` עוד ${fmtUsd(gap)} הוצאו לפני כן או בבדיקות ולא מסווגים.` : ""));
   }
 
-  return { subject: `דוח AI שבועי: הוצאת ${fmtUsd(weekTotal)} השבוע${b.remaining !== null ? `, נשארו ${fmtUsd(b.remaining)}` : ""}`, body: lines.join("\n") };
+  lines.push("", "הדוח הבא יישלח ביום חמישי ב-12:00. אם יישאר דולר אחד או פחות, תקבל מייל התראה נפרד.");
+  const subject = `דוח AI שבועי: הוצאת ${fmtUsd(weekTotal)} השבוע${b.remaining !== null ? `, נשארו ${fmtUsd(b.remaining)}` : ""}`;
+  return { subject: i.test ? `בדיקה: ${subject}` : subject, body: lines.join("\n") };
 }
 
 export function buildLowBalanceAlert(b: Balance, nowMs: number): { subject: string; body: string } {

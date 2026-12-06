@@ -104,6 +104,12 @@ export function FilterBar({
     space: (id) => app.spaces.find((s) => s.id === id)?.name ?? "מרחב",
   }).filter((c) => c.key !== "text");
 
+  /** one tap clears every filter and the search text (the dashboard's "which spaces to show" chips are a separate choice and stay) */
+  function reset() {
+    onChange(emptyFilters());
+    setSaveName("");
+  }
+
   function save() {
     const name = saveName.trim().slice(0, 40);
     if (!name || active === 0) return;
@@ -141,15 +147,17 @@ export function FilterBar({
           placeholder="חיפוש במשימות…"
           className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-[15px] outline-none focus:border-slate-500"
         />
-        {active > 0 && (
-          <button type="button" onClick={() => onChange(emptyFilters())} className="shrink-0 text-sm text-slate-500 underline-offset-2 hover:underline">
-            נקה הכול
-          </button>
-        )}
       </div>
 
-      {chips.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-1.5">
+      {active > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={reset}
+            className="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-3.5 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-red-700 active:scale-95"
+          >
+            <span aria-hidden>↺</span> איפוס הסינון
+          </button>
           {chips.map((c) => (
             <span key={c.key} className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 py-1 pe-1.5 ps-3 text-sm text-slate-700">
               {c.label}

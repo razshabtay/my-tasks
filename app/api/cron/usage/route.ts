@@ -33,9 +33,9 @@ async function openRouterGet(path: string, apiKey: string): Promise<unknown> {
 }
 
 /**
- * Called once a day by Vercel Cron (see vercel.json) with `Authorization: Bearer CRON_SECRET`.
+ * Called twice a day by Vercel Cron (see vercel.json, 09:00 and 10:00 UTC) with `Authorization: Bearer CRON_SECRET`.
  * - mails a "dedicated" alert once when the money left drops to $1 or less (and re-arms after a top-up);
- * - mails the weekly spend report on Sunday morning (Israel time).
+ * - mails the weekly spend report on Thursday at noon, Israel time (two runs so that 12:00 is reached in winter and summer time).
  * Testing: ?dry=1 only shows what would be sent, ?force=report / ?force=alert send even when not due.
  */
 export async function GET(req: Request) {
@@ -84,7 +84,7 @@ export async function GET(req: Request) {
     const mail = buildLowBalanceAlert(balance, now);
     if (dry) out.alertPreview = mail;
     else if (await deliver(mail)) {
-      await kvSet("usage-alert", { sentAt: now });
+      if (force !== "alert") await kvSet("usage-alert", { sentAt: now });
       out.alertSent = true;
     }
   }
@@ -103,10 +103,12 @@ export async function GET(req: Request) {
       prevWeekTotal: prev.reduce((s, r) => s + r.cost, 0),
       trackedTotal: totals.total,
       trackingSinceMs: totals.since,
+      test: force === "report",
     });
     if (dry) out.reportPreview = mail;
     else if (await deliver(mail)) {
-      await kvSet("usage-report", { day: israelDay(now) });
+      // a test mail does not count as this week's report
+      if (force !== "report") await kvSet("usage-report", { day: israelDay(now) });
       out.reportSent = true;
     }
   }

@@ -6,6 +6,7 @@ import {
   buildReport,
   fmtUsd,
   israelDay,
+  israelHour,
   parseCredits,
   parseKeyInfo,
   parseUsage,
@@ -14,7 +15,6 @@ import {
 
 // Sunday 2026-12-06 09:00 in Israel (UTC+2 in winter)
 const SUNDAY = Date.UTC(2026, 11, 6, 7, 0);
-const MONDAY = Date.UTC(2026, 11, 7, 7, 0);
 
 describe("usage report helpers", () => {
   it("reads OpenRouter's key and credits answers, and ignores junk", () => {
@@ -47,16 +47,27 @@ describe("usage report helpers", () => {
     expect(alertAction(null, false)).toBe("none");
   });
 
-  it("sends the report on Sunday once, or late if a Sunday was missed", () => {
-    expect(israelDay(SUNDAY)).toBe("2026-12-06");
-    expect(reportDue(SUNDAY, null)).toBe(true);
-    expect(reportDue(SUNDAY, "2026-12-06")).toBe(false);
-    expect(reportDue(SUNDAY, "2026-11-29")).toBe(true);
-    expect(reportDue(MONDAY, null)).toBe(false);
-    expect(reportDue(MONDAY, "2026-12-06")).toBe(false);
-    expect(reportDue(Date.UTC(2026, 11, 5, 7, 0), "2026-11-29")).toBe(false); // Saturday, 7 days on: wait for Sunday
-    expect(reportDue(MONDAY, "2026-11-29")).toBe(true); // Sunday's mail never went out: send it the next morning
-    expect(reportDue(Date.UTC(2026, 11, 8, 7, 0), "2026-11-29")).toBe(true);
+  it("knows the hour in Israel, winter and summer", () => {
+    expect(israelHour(Date.UTC(2026, 11, 10, 10, 0))).toBe(12); // UTC+2
+    expect(israelHour(Date.UTC(2026, 6, 9, 9, 0))).toBe(12); // UTC+3 (summer time)
+    expect(israelHour(Date.UTC(2026, 11, 9, 22, 30))).toBe(0); // just after midnight, never 24
+  });
+
+  it("sends the report on Thursday from noon, once, or the day after if it was missed", () => {
+    const thuNoon = Date.UTC(2026, 11, 10, 10, 0); // Thursday 12:00 Israel
+    const thuMorning = Date.UTC(2026, 11, 10, 9, 0); // Thursday 11:00 Israel
+    const fri = Date.UTC(2026, 11, 11, 10, 0);
+    const sun = Date.UTC(2026, 11, 13, 10, 0);
+    expect(israelDay(thuNoon)).toBe("2026-12-10");
+    expect(reportDue(thuMorning, null)).toBe(false); // the first run of the day, before noon in winter
+    expect(reportDue(thuNoon, null)).toBe(true);
+    expect(reportDue(thuNoon, "2026-12-03")).toBe(true);
+    expect(reportDue(thuNoon, "2026-12-10")).toBe(false); // already sent today (the second run)
+    expect(reportDue(fri, "2026-12-10")).toBe(false);
+    expect(reportDue(fri, "2026-12-03")).toBe(true); // last Thursday's mail was the last one, and this Thursday's never went out
+    expect(reportDue(Date.UTC(2026, 11, 4, 10, 0), "2026-12-03")).toBe(false); // the day after a report
+    expect(reportDue(sun, null)).toBe(false);
+    expect(reportDue(Date.UTC(2026, 6, 9, 9, 5), "2026-07-02")).toBe(true); // summer: the first run is already 12:05
   });
 
   it("formats money", () => {
@@ -91,6 +102,25 @@ describe("usage report helpers", () => {
     expect(body).toMatch(/עוד כ-\d+ ימים/);
     expect(body).toContain("הפירוט לפי נושא נספר מ-01/12/2026");
     expect(body).toContain("$11.08");
+  });
+
+  it("marks a test mail and says when the next report comes", () => {
+    const input = {
+      nowMs: SUNDAY,
+      key: null,
+      balance: { remaining: 4.8, of: 5, source: "account" as const },
+      week: [],
+      prevWeekTotal: 0,
+      trackedTotal: 0,
+      trackingSinceMs: null,
+    };
+    const real = buildReport(input);
+    const test = buildReport({ ...input, test: true });
+    expect(real.subject.startsWith("בדיקה")).toBe(false);
+    expect(test.subject.startsWith("בדיקה: ")).toBe(true);
+    expect(test.body).toContain("זה מייל בדיקה");
+    expect(real.body).not.toContain("זה מייל בדיקה");
+    expect(real.body).toContain("יום חמישי ב-12:00");
   });
 
   it("copes with a quiet week and an unknown balance", () => {
