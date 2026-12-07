@@ -154,10 +154,13 @@ export function TaskSheet({ target }: { target: Target }) {
     setLabelDraft("");
   }
 
-  const quick = [
+  // the quick due-date buttons, in the order they appear; every second one is tinted (see below) so they are easy to tell apart
+  const quick: Array<{ label: string; value: string | null }> = [
     { label: "היום", value: today },
     { label: "מחר", value: addDays(today, 1) },
+    { label: "מחרתיים", value: addDays(today, 2) },
     { label: "בעוד שבוע", value: addDays(today, 7) },
+    { label: "ללא תאריך", value: null },
   ];
 
   return (
@@ -258,23 +261,23 @@ export function TaskSheet({ target }: { target: Target }) {
             onChange={(e) => changeDue(e.target.value || null)}
             className="rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
           />
-          {quick.map((q) => (
+          {quick.map((q, i) => (
             <button
               key={q.label}
               type="button"
               onClick={() => changeDue(q.value)}
-              className={cn("rounded-full border px-3 py-1 text-sm", due === q.value ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 text-slate-600")}
+              className={cn(
+                "rounded-full border px-3 py-1 text-sm",
+                due === q.value
+                  ? "border-slate-900 bg-slate-900 text-white"
+                  : i % 2 === 1
+                    ? "border-indigo-200 bg-indigo-50 text-indigo-700"
+                    : "border-slate-300 bg-white text-slate-600",
+              )}
             >
               {q.label}
             </button>
           ))}
-          <button
-            type="button"
-            onClick={() => changeDue(null)}
-            className={cn("rounded-full border px-3 py-1 text-sm", due === null ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 text-slate-600")}
-          >
-            ללא תאריך
-          </button>
         </div>
       </Field>
 
