@@ -106,7 +106,7 @@ export function PrioritySheet({ onClose, stacked = false }: { onClose: () => voi
             value={name}
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && add()}
-            dir="auto"
+            dir="rtl"
             placeholder="שם העדיפות"
             className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2 text-[1rem] outline-none focus:border-slate-500"
           />
@@ -193,7 +193,7 @@ function PriorityRow({
             onChange={(e) => setDraft(e.target.value)}
             onBlur={commitName}
             onKeyDown={(e) => e.key === "Enter" && (e.currentTarget.blur(), undefined)}
-            dir="auto"
+            dir="rtl"
             className="min-w-0 flex-1 rounded-md border border-transparent px-1 py-0.5 text-[0.9375rem] outline-none hover:border-slate-200 focus:border-slate-400"
           />
         )}

@@ -86,7 +86,7 @@ export function SubtaskList({ items, onChange }: { items: Subtask[]; onChange: (
             }
           }}
           onBlur={add}
-          dir="auto"
+          dir="rtl"
           enterKeyHint="next"
           placeholder={items.length >= MAX_SUBTASKS ? "הגעת למקסימום תת-משימות" : "הוסף תת-משימה"}
           disabled={items.length >= MAX_SUBTASKS}
@@ -153,7 +153,7 @@ function SubtaskRow({
             onEnter();
           }
         }}
-        dir="auto"
+        dir="rtl"
         aria-label="תת-משימה"
         className={cn(
           "min-w-0 flex-1 bg-transparent py-2 text-[0.9375rem] outline-none",

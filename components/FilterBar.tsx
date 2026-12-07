@@ -320,7 +320,7 @@ export function FilterBar({
                 value={saveName}
                 onChange={(e) => setSaveName(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && save()}
-                dir="auto"
+                dir="rtl"
                 placeholder={active ? "שם לסינון הנוכחי" : "בחר סינון כדי לשמור אותו"}
                 disabled={active === 0}
                 className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-slate-500 disabled:bg-slate-50"

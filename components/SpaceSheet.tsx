@@ -49,7 +49,7 @@ export function SpaceSheet({ target }: { target: Target }) {
           value={name}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && save()}
-          dir="auto"
+          dir="rtl"
           placeholder="למשל: בית, ספורט, פרויקט…"
           className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-[1rem] outline-none focus:border-slate-500"
         />
