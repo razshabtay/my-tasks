@@ -26,7 +26,8 @@ export function Sidebar({ route }: { route: Route }) {
   const item = (active: boolean) =>
     cn(
       "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-start text-[0.9375rem] transition",
-      active ? "bg-slate-900 font-semibold text-white" : "text-slate-700 hover:bg-slate-100",
+      // the page you are on: a soft indigo, not black
+      active ? "bg-indigo-100 font-semibold text-indigo-900" : "text-slate-700 hover:bg-slate-100",
     );
 
   return (
@@ -49,7 +50,7 @@ export function Sidebar({ route }: { route: Route }) {
               <button type="button" className={item(active)} onClick={() => go({ name: "space", id: s.id })}>
                 <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: s.color }} />
                 <span className="flex-1 truncate">{s.name}</span>
-                <span className={cn("text-xs", active ? "text-white/70" : "text-slate-400")}>{openCount(s.id)}</span>
+                <span className={cn("text-xs", active ? "text-indigo-700/70" : "text-slate-400")}>{openCount(s.id)}</span>
               </button>
             );
           }}
@@ -82,7 +83,7 @@ export function Chips({ route }: { route: Route }) {
   const chip = (active: boolean) =>
     cn(
       "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm transition",
-      active ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 bg-white text-slate-700",
+      active ? "border-indigo-300 bg-indigo-100 font-medium text-indigo-900" : "border-slate-300 bg-white text-slate-700",
     );
   return (
     <div className="flex gap-2 overflow-x-auto px-4 pb-3 [scrollbar-width:none]">
