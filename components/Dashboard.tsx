@@ -15,7 +15,7 @@ import { cn, useUI } from "./ui";
 const SETTING = "dashboardSpaces";
 const DAYS_SETTING = "dashboardDays";
 const NOTE_SETTING = "dashboardNote";
-const DAY_OPTIONS = [7, 10] as const;
+const DAY_OPTIONS = [5, 7, 10] as const; // the order of the buttons; 7 stays the default
 
 type View = "board" | "all" | "note";
 
@@ -70,7 +70,7 @@ export function Dashboard() {
 
   // pressing the active button again goes back to the days board
   const pick = (v: Exclude<View, "board">) => setView((cur) => (cur === v ? "board" : v));
-  // "היום" always lands on the days board (7 or 10 days, today first), from any other view and from any day the board is showing
+  // "היום" always lands on the days board (5, 7 or 10 days, today first), from any other view and from any day the board is showing
   const goToday = () => {
     setView("board");
     setStartKey((k) => k + 1);
@@ -137,7 +137,7 @@ export function Dashboard() {
           <div className="mb-3 flex items-center gap-3">
             <h2 className="text-sm font-semibold text-slate-700">הימים הקרובים</h2>
             <div
-              className="relative grid grid-cols-2 overflow-hidden rounded-lg border border-slate-200 bg-white p-0.5 text-xs"
+              className="relative grid grid-cols-3 overflow-hidden rounded-lg border border-slate-200 bg-white p-0.5 text-xs"
               role="group"
               aria-label="כמה ימים להציג"
             >

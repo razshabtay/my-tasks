@@ -63,6 +63,13 @@ describe("buildColumns", () => {
     expect(cols.flatMap((c) => c.tasks)).not.toContain(done);
   });
 
+  it("5 days: 5 day columns (today to +4); a task on day +6 waits in 'later'", () => {
+    const cols = buildColumns(all, TODAY, 5, order);
+    expect(cols.map((c) => c.key)).toEqual([TODAY, "2026-12-06", "2026-12-07", "2026-12-08", "2026-12-09", "later", "undated"]);
+    expect(cols.find((c) => c.key === "later")!.tasks).toEqual([inSeven, inTen, later]);
+    expect(cols.find((c) => c.key === TODAY)!.tasks).toEqual([today]);
+  });
+
   it("10 days reaches day +9 and drops it from 'later'", () => {
     const cols = buildColumns(all, TODAY, 10, order);
     expect(cols.map((c) => c.key)).toContain("2026-12-14");
