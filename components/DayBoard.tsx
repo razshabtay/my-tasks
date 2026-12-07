@@ -103,6 +103,7 @@ export function DayBoard({
   const arrowsRef = useRef<HTMLDivElement>(null);
   const pointerX = useRef<number | null>(null);
   const pointerY = useRef<number | null>(null);
+  const touchTarget = useRef<EventTarget | null>(null); // the element the finger first touched (see the drag effect)
   const [edges, setEdges] = useState({ left: false, right: false });
   const dragging = active !== null;
   const sensors = useSensors(
@@ -124,6 +125,11 @@ export function DayBoard({
     };
     document.addEventListener("mousemove", track);
     document.addEventListener("touchmove", track, { passive: true });
+    // A finger's touchmoves always go to the element it first touched. When the card changes day it is re-created in the new day, the
+    // touched element leaves the page, and its touchmoves no longer reach the document: the position would freeze at the last edge the
+    // card was held at, and the board would keep stepping that way whatever the finger does (it could not be brought back). So listen there too.
+    const touched = touchTarget.current;
+    touched?.addEventListener("touchmove", track, { passive: true });
     let raf = 0;
     let last = performance.now();
     let carry = 0;
@@ -183,6 +189,8 @@ export function DayBoard({
       cancelAnimationFrame(raf);
       document.removeEventListener("mousemove", track);
       document.removeEventListener("touchmove", track);
+      touched?.removeEventListener("touchmove", track);
+      touchTarget.current = null;
       pointerX.current = null;
       pointerY.current = null;
     };
@@ -295,6 +303,7 @@ export function DayBoard({
     const start = getEventCoordinates(e.activatorEvent);
     pointerX.current = start?.x ?? null;
     pointerY.current = start?.y ?? null;
+    touchTarget.current = e.activatorEvent.target;
     const snapshot: Order = Object.fromEntries(columns.map((c) => [c.key, c.tasks.map((t) => t.id)]));
     setOrder(snapshot);
     setActive({ task, width: e.active.rect.current.initial?.width, origin: containerOf(snapshot, task.id) ?? "" });
