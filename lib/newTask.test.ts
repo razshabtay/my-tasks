@@ -1,6 +1,27 @@
 import { describe, expect, it } from "vitest";
 import { BUILTIN_PRIORITIES } from "./priority";
-import { newTaskDefaults } from "./newTask";
+import { newTaskDefaults, quickPriorities } from "./newTask";
+
+describe("quickPriorities (the priority picked in the quick-add row)", () => {
+  const known = new Set(["yellow", "red", "custom1"]);
+  const exists = (id: string) => known.has(id);
+  it("is yellow when nothing was picked", () => {
+    expect(quickPriorities(null, exists)).toEqual(["yellow"]);
+    expect(quickPriorities(undefined, exists)).toEqual(["yellow"]);
+  });
+  it("is the one picked by hand", () => {
+    expect(quickPriorities("red", exists)).toEqual(["red"]);
+    expect(quickPriorities("custom1", exists)).toEqual(["custom1"]);
+  });
+  it("falls back to yellow when the picked priority was deleted meanwhile", () => {
+    expect(quickPriorities("gone", exists)).toEqual(["yellow"]);
+  });
+  it("gives a fresh list every time", () => {
+    const a = quickPriorities(null, exists);
+    a.push("red");
+    expect(quickPriorities(null, exists)).toEqual(["yellow"]);
+  });
+});
 
 describe("newTaskDefaults", () => {
   it("a new task is yellow and due today", () => {

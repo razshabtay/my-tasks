@@ -18,7 +18,7 @@ import { cn } from "./ui";
 
 /**
  * The checklist inside a task (like Any.do): tick a line and it turns grey with a line through it, type in the last row
- * and press Enter to add the next one, drag the handle to re-order, ✕ to delete.
+ * and press Enter to add the next one, drag the handle to re-order, ✕ to delete (a line with text asks "delete?" first).
  */
 export function SubtaskList({ items, onChange }: { items: Subtask[]; onChange: (next: Subtask[]) => void }) {
   const [draft, setDraft] = useState("");
@@ -111,6 +111,7 @@ function SubtaskRow({
   onEnter: () => void;
 }) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: item.id });
+  const [asking, setAsking] = useState(false); // "delete this line?" is showing
   return (
     <li
       ref={setNodeRef}
@@ -160,14 +161,26 @@ function SubtaskRow({
           item.done ? "text-slate-400 line-through" : "text-slate-900",
         )}
       />
-      <button
-        type="button"
-        onClick={onRemove}
-        aria-label="מחק תת-משימה"
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-      >
-        ✕
-      </button>
+      {asking ? (
+        <span className="flex shrink-0 items-center gap-1 text-sm">
+          <button type="button" onClick={onRemove} className="rounded-lg bg-red-600 px-2.5 py-1 font-medium text-white">
+            כן, מחק
+          </button>
+          <button type="button" onClick={() => setAsking(false)} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-slate-700">
+            לא
+          </button>
+        </span>
+      ) : (
+        <button
+          type="button"
+          // a line with text asks "delete?" first; an empty line just goes
+          onClick={() => (item.title.trim() ? setAsking(true) : onRemove())}
+          aria-label="מחק תת-משימה"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+        >
+          ✕
+        </button>
+      )}
     </li>
   );
 }

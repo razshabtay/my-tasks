@@ -43,6 +43,8 @@ export function TaskRow({
 
   // ticking plays a short show first (the circle pops, the check mark draws, confetti, the card squeezes away) and only then changes the data
   const [checking, setChecking] = useState(false);
+  const [askDelete, setAskDelete] = useState(false); // a ticked task: "delete it?" is showing
+  const asking = askDelete && task.done;
   const busy = useRef(false);
   const card = useRef<HTMLDivElement>(null);
 
@@ -149,9 +151,10 @@ export function TaskRow({
     >
       <button
         type="button"
-        onClick={onCheck}
+        // a ticked task: the circle asks "delete?" first; only the red "yes" deletes
+        onClick={task.done ? () => setAskDelete((a) => !a) : onCheck}
         aria-label={task.done ? "מחק משימה" : "סמן כבוצע"}
-        title={task.done ? "לחיצה נוספת מוחקת את המשימה" : "סמן כבוצע"}
+        title={task.done ? "מחיקת המשימה (יבוקש אישור)" : "סמן כבוצע"}
         className={cn("mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2", fresh && "fx-circle-pop")}
         style={{
           borderColor: task.done ? "#cbd5e1" : ringColor,
@@ -161,7 +164,22 @@ export function TaskRow({
         {(task.done || fresh) && <Tick size={14} className={fresh ? "fx-tick" : undefined} />}
       </button>
 
-      <button type="button" onClick={() => openEditor({ kind: "task-edit", id: task.id })} className="no-press min-w-0 flex-1 text-start">
+      {asking && (
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-sm">
+          <span className="text-slate-600">למחוק את המשימה?</span>
+          <button type="button" onClick={onCheck} className="rounded-lg bg-red-600 px-3 py-1.5 font-medium text-white">
+            כן, מחק
+          </button>
+          <button type="button" onClick={() => setAskDelete(false)} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-slate-700">
+            לא
+          </button>
+        </div>
+      )}
+      <button
+        type="button"
+        onClick={() => openEditor({ kind: "task-edit", id: task.id })}
+        className={cn("no-press min-w-0 flex-1 text-start", asking && "hidden")}
+      >
         <div className={cn("break-words text-[0.9375rem] leading-snug", task.done ? "text-slate-400 line-through" : "text-slate-900")}>
           {task.title}
         </div>

@@ -248,14 +248,39 @@ function ItemView({
   onRemove: () => void;
 }) {
   const incoming = item.direction === "in";
+  const [asking, setAsking] = useState(false); // "delete this message?" is showing
   return (
     <li className={cn("rounded-2xl border p-3", incoming ? "border-indigo-200 bg-indigo-50/60" : "border-slate-200 bg-white")}>
       <div className="mb-1 flex items-center gap-2 text-xs text-slate-500">
         <span className="font-semibold text-slate-700">{incoming ? "🤖 בוטי כתב" : "➤ שלחת לבוטי"}</span>
         <span className="flex-1">{when(item.created_at)}</span>
-        <button type="button" onClick={onRemove} aria-label="מחק הודעה" className="rounded-full px-1.5 py-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
-          ✕
-        </button>
+        {asking ? (
+          <span className="flex items-center gap-1.5 text-sm">
+            <span className="text-slate-600">למחוק?</span>
+            <button
+              type="button"
+              onClick={() => {
+                setAsking(false);
+                onRemove();
+              }}
+              className="rounded-lg bg-red-600 px-3 py-1 font-medium text-white"
+            >
+              כן, מחק
+            </button>
+            <button type="button" onClick={() => setAsking(false)} className="rounded-lg border border-slate-300 bg-white px-3 py-1 text-slate-700">
+              לא
+            </button>
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setAsking(true)}
+            aria-label="מחק הודעה"
+            className="rounded-full px-1.5 py-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+          >
+            ✕
+          </button>
+        )}
       </div>
       <p className="whitespace-pre-wrap text-[0.9375rem] leading-relaxed text-slate-900">{item.text}</p>
       {item.added.length > 0 && (

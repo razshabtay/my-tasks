@@ -111,10 +111,12 @@ const nowMs = () => Date.now();
 const SWIPE_REVEAL = 96;
 
 /**
- * A list row that can be swiped sideways (either direction) to show a red delete button; a long swipe deletes at once.
+ * A list row that can be swiped sideways (either direction) to show a red delete button; a long swipe does the same as tapping it.
+ * Neither deletes by itself: both ask "are you sure?" in the row first, and only the red "yes" calls `onDelete`.
  * Works with a finger and with a mouse. Vertical movement still scrolls the list.
  */
-function SwipeToDelete({ onDelete, children }: { onDelete: () => void; children: React.ReactNode }) {
+function SwipeToDelete({ onDelete, question, children }: { onDelete: () => void; question: string; children: React.ReactNode }) {
+  const [asking, setAsking] = useState(false);
   const [dx, setDx] = useState(0);
   const [dragging, setDragging] = useState(false);
   const live = useRef(0);
@@ -124,6 +126,11 @@ function SwipeToDelete({ onDelete, children }: { onDelete: () => void; children:
   function move(to: number) {
     live.current = to;
     setDx(to);
+  }
+
+  function ask() {
+    move(0);
+    setAsking(true);
   }
 
   function onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
@@ -159,8 +166,24 @@ function SwipeToDelete({ onDelete, children }: { onDelete: () => void; children:
     if (!g?.horizontal) return;
     setDragging(false);
     const at = Math.abs(live.current);
-    if (at >= SWIPE_REVEAL * 1.4) onDelete();
+    if (at >= SWIPE_REVEAL * 1.4) ask();
     else move(at > SWIPE_REVEAL / 2 ? Math.sign(live.current) * SWIPE_REVEAL : 0);
+  }
+
+  if (asking) {
+    return (
+      <div className="flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-3">
+        <span className="font-medium text-red-900">{question}</span>
+        <span className="flex shrink-0 items-center gap-2 text-sm">
+          <button type="button" onClick={onDelete} className="rounded-lg bg-red-600 px-3 py-1.5 font-medium text-white">
+            כן, מחק
+          </button>
+          <button type="button" onClick={() => setAsking(false)} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-slate-700">
+            לא
+          </button>
+        </span>
+      </div>
+    );
   }
 
   return (
@@ -170,7 +193,7 @@ function SwipeToDelete({ onDelete, children }: { onDelete: () => void; children:
       {dx > 0 && (
         <button
           type="button"
-          onClick={onDelete}
+          onClick={ask}
           style={{ width: dx }}
           className="absolute inset-y-0 left-0 flex items-center justify-center overflow-hidden whitespace-nowrap text-base font-bold text-white"
         >
@@ -180,7 +203,7 @@ function SwipeToDelete({ onDelete, children }: { onDelete: () => void; children:
       {dx < 0 && (
         <button
           type="button"
-          onClick={onDelete}
+          onClick={ask}
           style={{ width: -dx }}
           className="absolute inset-y-0 right-0 flex items-center justify-center overflow-hidden whitespace-nowrap text-base font-bold text-white"
         >
@@ -380,7 +403,7 @@ export function AgentChat({ open, onClose }: { open: boolean; onClose: () => voi
     setArchive((prev) => removeChat(prev, id));
     setConfirmDeleteId(null);
     setViewingId(null);
-    // a swipe has no "are you sure", so it can be taken back; the restored copy is newer than the deletion everywhere
+    // a swipe asks "are you sure" first; on top of that it can be taken back; the restored copy is newer than the deletion everywhere
     if (withUndo && chat) {
       toast("השיחה נמחקה", { label: "ביטול", run: () => setArchive((prev) => upsertChat(prev, { ...chat, updated: nowMs() })) });
     }
@@ -769,7 +792,7 @@ export function AgentChat({ open, onClose }: { open: boolean; onClose: () => voi
             <ul className="space-y-2">
               {previous.map((c) => (
                 <li key={c.id}>
-                  <SwipeToDelete onDelete={() => deleteChat(c.id, true)}>
+                  <SwipeToDelete question="למחוק את השיחה?" onDelete={() => deleteChat(c.id, true)}>
                     <button
                       type="button"
                       onClick={() => setViewingId(c.id)}

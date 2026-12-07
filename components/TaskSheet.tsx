@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { addDays } from "@/lib/dates";
 import { avoidAutoKeyboard } from "@/lib/device";
-import { newTaskDefaults } from "@/lib/newTask";
+import { newTaskDefaults, quickPriorities } from "@/lib/newTask";
 import { followDueChange } from "@/lib/recurrence";
 import {
   activeSpaces,
@@ -43,7 +43,11 @@ export function TaskSheet({ target }: { target: Target }) {
   const order = usePriorities();
 
   // what a brand-new task starts with (yellow, and the day it is added from, today unless a column says otherwise); an existing task keeps its own
-  const fresh = target.kind === "task-new" ? newTaskDefaults(target.due, today) : null;
+  // (a priority picked in the quick-add row before opening the sheet is carried along)
+  const fresh =
+    target.kind === "task-new"
+      ? { ...newTaskDefaults(target.due, today), priorities: quickPriorities(target.priority, (id) => order.byId.has(id)) }
+      : null;
 
   const [draftId] = useState(() => existing?.id ?? crypto.randomUUID());
   const [title, setTitle] = useState(existing?.title ?? (target.kind === "task-new" ? target.title : undefined) ?? "");

@@ -94,6 +94,7 @@ export function FilterBar({
   const order = usePriorities();
   const [open, setOpen] = useState(false);
   const [saveName, setSaveName] = useState("");
+  const [askId, setAskId] = useState<string | null>(null); // the saved filter that "delete?" is showing for
   const saved = getSetting<SavedFilter[]>(SAVED_KEY, []);
   const labels = useMemo(() => labelsOf(tasks), [tasks]);
   const active = countActive(filters);
@@ -298,21 +299,40 @@ export function FilterBar({
             <div className="mb-1.5 text-xs font-medium text-slate-500">סינונים שמורים</div>
             {saved.length > 0 && (
               <div className="mb-2 flex flex-wrap gap-1.5">
-                {saved.map((s) => (
-                  <span key={s.id} className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 text-sm text-indigo-800">
-                    <button type="button" onClick={() => apply(s)} className="py-1 pe-1 ps-3 font-medium">
-                      {s.name}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSetting(SAVED_KEY, saved.filter((x) => x.id !== s.id))}
-                      aria-label={`מחק את הסינון ${s.name}`}
-                      className="rounded-full px-2 py-1 text-indigo-400 hover:text-indigo-800"
-                    >
-                      ✕
-                    </button>
-                  </span>
-                ))}
+                {saved.map((s) =>
+                  askId === s.id ? (
+                    <span key={s.id} className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 py-1 pe-1 ps-3 text-sm text-red-900">
+                      <span>למחוק את ”{s.name}“?</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSetting(SAVED_KEY, saved.filter((x) => x.id !== s.id));
+                          setAskId(null);
+                        }}
+                        className="rounded-full bg-red-600 px-3 py-0.5 font-medium text-white"
+                      >
+                        כן, מחק
+                      </button>
+                      <button type="button" onClick={() => setAskId(null)} className="rounded-full border border-slate-300 bg-white px-3 py-0.5 text-slate-700">
+                        לא
+                      </button>
+                    </span>
+                  ) : (
+                    <span key={s.id} className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 text-sm text-indigo-800">
+                      <button type="button" onClick={() => apply(s)} className="py-1 pe-1 ps-3 font-medium">
+                        {s.name}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAskId(s.id)}
+                        aria-label={`מחק את הסינון ${s.name}`}
+                        className="rounded-full px-2 py-1 text-indigo-400 hover:text-indigo-800"
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  ),
+                )}
               </div>
             )}
             <div className="flex items-center gap-2">

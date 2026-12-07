@@ -13,7 +13,7 @@ export interface ToastItem {
 
 export type EditorTarget =
   /** `due`: the day the "+" stands for; left out = today; null = on purpose no date (the undated column). `title`: typed already (in a column's quick-add row) */
-  | { kind: "task-new"; spaceId?: string; due?: string | null; title?: string }
+  | { kind: "task-new"; spaceId?: string; due?: string | null; title?: string; priority?: string }
   | { kind: "task-edit"; id: string }
   | { kind: "space-new" }
   | { kind: "space-edit"; id: string }
