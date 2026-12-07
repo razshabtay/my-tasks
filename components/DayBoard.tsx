@@ -21,6 +21,7 @@ import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } 
 import { CSS, getEventCoordinates } from "@dnd-kit/utilities";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Column } from "@/lib/boardColumns";
+import { createEdgeStepper } from "@/lib/edgeStep";
 import { staggerDelay } from "@/lib/motion";
 import { MANUAL_BASE, isManual } from "@/lib/priority";
 import { followDueChange } from "@/lib/recurrence";
@@ -37,12 +38,14 @@ type Order = Record<string, string[]>;
 
 /**
  * Dragging a card to the side of the board moves the board:
- * - one day per screen (phone): a step to the next day after a short hold at the edge, then another step each time the hold goes on;
+ * - one day per screen (a phone held upright): a step to the next day after a short hold at the edge; while the hold goes on, another
+ *   step only once the board has been standing still for a good while (see lib/edgeStep), so it never runs away with the card, and
+ *   the day it stands on when the card leaves the edge, or is let go, is the day it lands on;
  * - several days on screen (tablet, desktop): a gentle continuous scroll that speeds up the closer the card is to the edge.
  */
 const STEP_ZONE = 64;
-const STEP_FIRST_MS = 350;
-const STEP_NEXT_MS = 900;
+const STEP_FIRST_MS = 600;
+const STEP_NEXT_MS = 1500;
 const GLIDE_ZONE = 96;
 const GLIDE_SPEED = 520;
 /** the board never gets shorter than this on a wide screen, even when a lot sits above it */
@@ -125,9 +128,8 @@ export function DayBoard({
     let last = performance.now();
     let carry = 0;
     let carryY = 0;
-    let edge = 0; // which side the card is held at now (0 = none)
-    let since = 0; // when it got there
-    let stepped = false; // already stepped a day during this hold
+    const stepper = createEdgeStepper(STEP_FIRST_MS, STEP_NEXT_MS);
+    let lastLeft = el.scrollLeft; // to tell when the board is gliding to a new day
     const tick = (now: number) => {
       const dt = Math.min(now - last, 50) / 1000;
       last = now;
@@ -138,15 +140,10 @@ export function DayBoard({
         const onePerScreen = first.getBoundingClientRect().width > rect.width * 0.75;
         if (onePerScreen) {
           const dir = x < rect.left + STEP_ZONE ? -1 : x > rect.right - STEP_ZONE ? 1 : 0;
-          if (dir !== edge) {
-            edge = dir;
-            since = now;
-            stepped = false;
-          } else if (dir && now - since >= (stepped ? STEP_NEXT_MS : STEP_FIRST_MS)) {
-            stepBoard(el, dir);
-            since = now;
-            stepped = true;
-          }
+          const moving = el.scrollLeft !== lastLeft;
+          lastLeft = el.scrollLeft;
+          const step = stepper.update(dir, moving, now);
+          if (step) stepBoard(el, step);
         } else {
           const zone = Math.min(GLIDE_ZONE, rect.width / 4);
           const dir = x < rect.left + zone ? -1 : x > rect.right - zone ? 1 : 0;
