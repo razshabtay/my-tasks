@@ -12,7 +12,8 @@ export interface ToastItem {
 }
 
 export type EditorTarget =
-  | { kind: "task-new"; spaceId?: string; due?: string }
+  /** `due`: the day the "+" stands for; left out = today; null = on purpose no date (the undated column) */
+  | { kind: "task-new"; spaceId?: string; due?: string | null }
   | { kind: "task-edit"; id: string }
   | { kind: "space-new" }
   | { kind: "space-edit"; id: string }

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { addDays } from "@/lib/dates";
 import { avoidAutoKeyboard } from "@/lib/device";
+import { newTaskDefaults } from "@/lib/newTask";
 import { followDueChange } from "@/lib/recurrence";
 import {
   activeSpaces,
@@ -41,12 +42,15 @@ export function TaskSheet({ target }: { target: Target }) {
   const spaces = activeSpaces(app);
   const order = usePriorities();
 
+  // what a brand-new task starts with (yellow, and the day it is added from, today unless a column says otherwise); an existing task keeps its own
+  const fresh = target.kind === "task-new" ? newTaskDefaults(target.due, today) : null;
+
   const [draftId] = useState(() => existing?.id ?? crypto.randomUUID());
   const [title, setTitle] = useState(existing?.title ?? "");
   const [spaceId, setSpaceId] = useState(existing?.space_id ?? (target.kind === "task-new" ? target.spaceId : undefined) ?? spaces[0]?.id ?? "");
-  const [priorities, setPriorities] = useState<Priority[]>(existing?.priorities ?? []);
+  const [priorities, setPriorities] = useState<Priority[]>(existing?.priorities ?? fresh?.priorities ?? []);
   const [managePriorities, setManagePriorities] = useState(false);
-  const [due, setDue] = useState<string | null>(existing?.due_date ?? (target.kind === "task-new" ? target.due : undefined) ?? null);
+  const [due, setDue] = useState<string | null>(existing ? existing.due_date : (fresh?.due ?? null));
   const [note, setNote] = useState(existing?.note ?? "");
   const [subs, setSubs] = useState<Subtask[]>(existing?.subtasks ?? []);
   const subsRef = useRef(subs);
@@ -337,6 +341,12 @@ export function TaskSheet({ target }: { target: Target }) {
         <button type="button" onClick={save} className="flex-1 rounded-xl bg-slate-900 py-3 font-semibold text-white">
           {existing ? "שמור" : "הוסף משימה"}
         </button>
+        {/* always in reach, however far down the sheet is scrolled (the ✕ at the top scrolls away): look at a task and close it, without saving */}
+        {!confirmDelete && (
+          <button type="button" onClick={cancel} className="rounded-xl border border-slate-300 px-4 py-3 text-slate-700">
+            {existing ? "סגור" : "ביטול"}
+          </button>
+        )}
         {existing &&
           (confirmDelete ? (
             <div className="flex items-center gap-1.5 text-sm">

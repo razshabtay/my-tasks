@@ -190,14 +190,17 @@ export function DayBoard({
     };
   }, [dragging]);
 
-  // On a wide screen the board is no taller than the screen, so its sideways scroll bar is always in view (not at the bottom of the
-  // longest day, hundreds of pixels down) and the days scroll up and down inside it; two arrows at the middle of what is on screen
-  // move the board a few days at a time. A phone keeps one day per screen and the page's own scrolling: nothing below runs there
+  // On a wide screen with a mouse the board is no taller than the screen, so its sideways scroll bar is always in view (not at the bottom
+  // of the longest day, hundreds of pixels down) and the days scroll up and down inside it; two arrows at the middle of what is on screen
+  // move the board a few days at a time. A touch screen (an iPad) has no scroll bar to keep in view and swipes instead, so there the board
+  // is as tall as its longest day: the page scrolls up and down, the board only sideways, from the first day to the last, and there
+  // is no box of its own to get stuck in. A phone keeps one day per screen and the page's own scrolling: nothing below runs there
   // (no observers, no scroll listeners), so the phone board behaves exactly as it did before this was added.
   useEffect(() => {
     const el = boardRef.current;
     if (!el) return;
     const wide = window.matchMedia("(min-width: 768px)");
+    const touch = window.matchMedia("(pointer: coarse)");
     const start = () => {
       const place = () => {
         const bar = arrowsRef.current;
@@ -208,10 +211,13 @@ export function DayBoard({
         bar.style.top = `${Math.max((top + bottom) / 2 - rect.top, 0)}px`;
       };
       const measure = () => {
-        const top = el.getBoundingClientRect().top + window.scrollY;
-        const room = window.innerHeight - 96; // never taller than the screen
-        const height = Math.min(room, Math.max(window.innerHeight - top - 16, MIN_BOARD_HEIGHT));
-        const wanted = `${Math.round(height)}px`;
+        let wanted = ""; // touch: no cap, the board is as tall as its longest day
+        if (!touch.matches) {
+          const top = el.getBoundingClientRect().top + window.scrollY;
+          const room = window.innerHeight - 96; // never taller than the screen
+          const height = Math.min(room, Math.max(window.innerHeight - top - 16, MIN_BOARD_HEIGHT));
+          wanted = `${Math.round(height)}px`;
+        }
         if (el.style.maxHeight !== wanted) el.style.maxHeight = wanted;
         const max = el.scrollWidth - el.clientWidth;
         const rtl = getComputedStyle(el).direction === "rtl";
@@ -246,8 +252,10 @@ export function DayBoard({
     };
     apply();
     wide.addEventListener("change", apply);
+    touch.addEventListener("change", apply); // a mouse plugged into (or taken off) an iPad
     return () => {
       wide.removeEventListener("change", apply);
+      touch.removeEventListener("change", apply);
       stop?.();
     };
   }, [columns.length]);
@@ -435,7 +443,7 @@ export function DayBoard({
             {col.canAdd && (
               <button
                 type="button"
-                onClick={() => openEditor({ kind: "task-new", spaceId: firstSpace, due: col.due })}
+                onClick={() => openEditor({ kind: "task-new", spaceId: firstSpace, due: col.due ?? null })}
                 className="flex w-full items-center gap-2 rounded-xl border border-dashed border-slate-300 px-3 py-2 text-sm text-slate-400 transition hover:border-slate-400 hover:text-slate-600"
               >
                 <span className="text-lg leading-none">+</span>
@@ -445,7 +453,8 @@ export function DayBoard({
           </BoardColumn>
         ))}
       </div>
-      <div ref={arrowsRef} className="pointer-events-none absolute inset-x-0 top-1/2 z-20 hidden h-0 md:block">
+      {/* wide screens with a mouse only: a touch screen swipes, and the arrows would only cover cards */}
+      <div ref={arrowsRef} className="pointer-events-none absolute inset-x-0 top-1/2 z-20 hidden h-0 md:[@media(pointer:fine)]:block">
         {edges.left && !active && (
           <button
             type="button"

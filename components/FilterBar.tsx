@@ -143,7 +143,8 @@ export function FilterBar({
           type="search"
           value={filters.text}
           onChange={(e) => set({ text: e.target.value })}
-          dir="auto"
+          // always right-to-left: with "auto" an empty field counts as left-to-right in Safari, so the hint sat on the left
+          dir="rtl"
           placeholder="חיפוש במשימות…"
           className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-[0.9375rem] outline-none focus:border-slate-500"
         />
