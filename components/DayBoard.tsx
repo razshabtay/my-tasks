@@ -27,6 +27,7 @@ import { followDueChange } from "@/lib/recurrence";
 import { getState, resetManualOrder, restoreTask, updateTask } from "@/lib/store";
 import type { Task } from "@/lib/types";
 import { DragCard } from "./DragCard";
+import { QuickAdd } from "./QuickAdd";
 import { TaskRow } from "./TaskRow";
 import { cn, useUI } from "./ui";
 
@@ -92,7 +93,7 @@ export function DayBoard({
   /** each time this changes the board glides back to its first day (today) */
   startKey?: number;
 }) {
-  const { toast, openEditor } = useUI();
+  const { toast } = useUI();
   const [order, setOrder] = useState<Order | null>(null);
   const [active, setActive] = useState<{ task: Task; width?: number; origin: string } | null>(null);
   const boardRef = useRef<HTMLDivElement>(null);
@@ -440,16 +441,7 @@ export function DayBoard({
                 <SortableTask key={t.id} task={t} index={i} showDue={col.showDue} showSpace={showSpace} />
               ))}
             </SortableContext>
-            {col.canAdd && (
-              <button
-                type="button"
-                onClick={() => openEditor({ kind: "task-new", spaceId: firstSpace, due: col.due ?? null })}
-                className="flex w-full items-center gap-2 rounded-xl border border-dashed border-slate-300 px-3 py-2 text-sm text-slate-400 transition hover:border-slate-400 hover:text-slate-600"
-              >
-                <span className="text-lg leading-none">+</span>
-                הוסף משימה
-              </button>
-            )}
+            {col.canAdd && <QuickAdd due={col.due ?? null} spaceId={firstSpace} />}
           </BoardColumn>
         ))}
       </div>

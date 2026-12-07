@@ -46,7 +46,7 @@ export function TaskSheet({ target }: { target: Target }) {
   const fresh = target.kind === "task-new" ? newTaskDefaults(target.due, today) : null;
 
   const [draftId] = useState(() => existing?.id ?? crypto.randomUUID());
-  const [title, setTitle] = useState(existing?.title ?? "");
+  const [title, setTitle] = useState(existing?.title ?? (target.kind === "task-new" ? target.title : undefined) ?? "");
   const [spaceId, setSpaceId] = useState(existing?.space_id ?? (target.kind === "task-new" ? target.spaceId : undefined) ?? spaces[0]?.id ?? "");
   const [priorities, setPriorities] = useState<Priority[]>(existing?.priorities ?? fresh?.priorities ?? []);
   const [managePriorities, setManagePriorities] = useState(false);
@@ -66,7 +66,10 @@ export function TaskSheet({ target }: { target: Target }) {
   // A new task opens ready to type, except on an iPhone or iPad: there the keyboard would bring up iOS's own bar (arrows and a check mark) that
   // no web page can hide, so the form opens whole and the keyboard comes only when a field is touched (the microphone button is right there).
   useEffect(() => {
-    if (!existing && !avoidAutoKeyboard()) titleRef.current?.focus();
+    if (existing || avoidAutoKeyboard()) return;
+    const el = titleRef.current;
+    el?.focus();
+    el?.setSelectionRange(el.value.length, el.value.length); // a title carried over from a column's quick-add row: the cursor goes after it
   }, [existing]);
 
   // the task vanished (deleted on another device): nothing left to edit
