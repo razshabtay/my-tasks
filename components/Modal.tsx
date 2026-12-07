@@ -63,7 +63,13 @@ export function Modal({
       >
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-bold text-slate-900">{title}</h2>
-          <button type="button" onClick={close} aria-label="סגור" className="rounded-full px-2 py-1 text-xl text-slate-400">
+          {/* a big ✕ (44px touch target, the minimum a finger hits reliably); the negative margin keeps the header as tall as before */}
+          <button
+            type="button"
+            onClick={close}
+            aria-label="סגור"
+            className="-my-2 flex h-11 w-11 items-center justify-center rounded-full text-3xl leading-none text-slate-500 hover:bg-slate-100 active:bg-slate-100"
+          >
             ✕
           </button>
         </div>
