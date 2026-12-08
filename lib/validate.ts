@@ -2,7 +2,7 @@ import { isDateStr } from "./dates";
 import { legacyPriority, normalizePriorities } from "./priority";
 import { normalizeRepeat } from "./recurrence";
 import { cleanSubtasks } from "./subtasks";
-import type { Attachment, Setting, Space, Subtask, Task } from "./types";
+import type { Attachment, Note, Setting, Space, Subtask, Task } from "./types";
 
 /** A task as it arrives from a device. `subtasks` is null when the sender did not include the field (an older app version). */
 export type IncomingTask = Omit<Task, "subtasks"> & { subtasks: Subtask[] | null };
@@ -71,6 +71,20 @@ export function sanitizeAttachment(x: unknown): Attachment | null {
     task_id: o.task_id,
     mime,
     size: Math.max(0, Math.floor(num(o.size))),
+    created_at: num(o.created_at, now),
+    updated_at: num(o.updated_at, now),
+    deleted: o.deleted === true,
+  };
+}
+
+export function sanitizeNote(x: unknown): Note | null {
+  const o = x as Partial<Note> | null;
+  if (!o || !idOk(o.id) || !idOk(o.space_id)) return null;
+  const now = Date.now();
+  return {
+    id: o.id,
+    space_id: o.space_id,
+    text: str(o.text, 100_000),
     created_at: num(o.created_at, now),
     updated_at: num(o.updated_at, now),
     deleted: o.deleted === true,

@@ -3,10 +3,10 @@
 import { useMemo, useState } from "react";
 import { buildColumns, buildMonthColumns } from "@/lib/boardColumns";
 import { applyFilters, countActive } from "@/lib/filters";
-import { tasksOf, updateSpace, useAppState, usePriorities } from "@/lib/store";
+import { tasksOf, useAppState, usePriorities } from "@/lib/store";
 import { DayBoard } from "./DayBoard";
 import { FilterBar, useStoredFilters } from "./FilterBar";
-import { NoteEditor } from "./NoteEditor";
+import { NotesPanel } from "./NotesPanel";
 import { SlidingPill } from "./SlidingPill";
 import { TaskList } from "./TaskList";
 import { cn, useUI } from "./ui";
@@ -21,7 +21,7 @@ const TABS: { key: Tab; label: string; short?: string }[] = [
   { key: "10", label: "10 ימים" },
   { key: "later", label: "מאוחר יותר", short: "מאוחר" },
   { key: "all", label: "כל המשימות", short: "הכול" },
-  { key: "note", label: "פתק" },
+  { key: "note", label: "פתקים" },
 ];
 
 export function SpaceView({ spaceId }: { spaceId: string }) {
@@ -107,7 +107,7 @@ export function SpaceView({ spaceId }: { spaceId: string }) {
       {/* each tab rises into place when it is picked */}
       <div key={tab} className="fx-view-in">
         {tab === "note" ? (
-          <NoteEditor key={space.id} initial={space.note} onSave={(note) => updateSpace(space.id, { note })} />
+          <NotesPanel key={space.id} spaceId={space.id} />
         ) : tab === "all" ? (
           <TaskList
             tasks={filtered}

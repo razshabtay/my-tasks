@@ -1,14 +1,15 @@
 /** Tiny promise wrapper over IndexedDB: the device-side copy of all data (works offline). */
 
 const DB_NAME = "my-tasks";
-const DB_VERSION = 1;
+const DB_VERSION = 2; // 2: the notes store
 
-export type StoreName = "spaces" | "tasks" | "attachments" | "settings" | "outbox" | "blobs" | "meta" | "voice";
+export type StoreName = "spaces" | "tasks" | "attachments" | "notes" | "settings" | "outbox" | "blobs" | "meta" | "voice";
 
 const KEY_PATHS: Record<StoreName, string> = {
   spaces: "id",
   tasks: "id",
   attachments: "id",
+  notes: "id",
   settings: "key",
   outbox: "key",
   blobs: "id",

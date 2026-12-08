@@ -80,6 +80,17 @@ CREATE TABLE IF NOT EXISTS attachments (
   seq bigint NOT NULL DEFAULT nextval('sync_seq')
 );
 
+-- a space's (or the dashboard's) notes; the old single spaces.note is carried over by the app as the first one and left untouched
+CREATE TABLE IF NOT EXISTS notes (
+  id text PRIMARY KEY,
+  space_id text NOT NULL,
+  text text NOT NULL DEFAULT '',
+  created_at bigint NOT NULL,
+  updated_at bigint NOT NULL,
+  deleted boolean NOT NULL DEFAULT false,
+  seq bigint NOT NULL DEFAULT nextval('sync_seq')
+);
+
 CREATE TABLE IF NOT EXISTS settings (
   key text PRIMARY KEY,
   value jsonb NOT NULL,
@@ -134,6 +145,7 @@ CREATE INDEX IF NOT EXISTS tasks_seq_idx ON tasks (seq);
 CREATE INDEX IF NOT EXISTS tasks_space_idx ON tasks (space_id);
 CREATE INDEX IF NOT EXISTS attachments_seq_idx ON attachments (seq);
 CREATE INDEX IF NOT EXISTS attachments_task_idx ON attachments (task_id);
+CREATE INDEX IF NOT EXISTS notes_seq_idx ON notes (seq);
 CREATE INDEX IF NOT EXISTS settings_seq_idx ON settings (seq);
 `;
 

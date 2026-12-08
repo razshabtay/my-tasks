@@ -13,7 +13,8 @@ import {
   type PriorityOrder,
 } from "./priority";
 import { advanceRecurring } from "./recurrence";
-import type { Attachment, Priority, Repeat, Setting, Space, Status, Subtask, SyncPayload, Task } from "./types";
+import { legacyNotes } from "./notes";
+import type { Attachment, Note, Priority, Repeat, Setting, Space, Status, Subtask, SyncPayload, Task } from "./types";
 
 /* ------------------------------------------------------------------ state */
 
@@ -31,6 +32,7 @@ export interface AppState {
   spaces: Space[];
   tasks: Task[];
   attachments: Attachment[];
+  notes: Note[];
   settings: Record<string, Setting>;
   sync: SyncState;
 }
@@ -40,6 +42,7 @@ let state: AppState = {
   spaces: [],
   tasks: [],
   attachments: [],
+  notes: [],
   settings: {},
   sync: { status: "idle", pending: 0, lastSync: null, firstSyncDone: false },
 };
@@ -84,7 +87,7 @@ const uid = () => crypto.randomUUID();
 /** Strictly newer than the previous version, even if two edits land in the same millisecond. */
 const bump = (prev: number) => Math.max(now(), prev + 1);
 
-type Table = "spaces" | "tasks" | "attachments" | "settings";
+type Table = "spaces" | "tasks" | "attachments" | "notes" | "settings";
 interface OutboxEntry {
   key: string;
   table: Table;
@@ -117,10 +120,11 @@ export function initStore(): Promise<void> {
 }
 
 async function doInit() {
-  const [spaces, tasks, attachments, settings, outbox, cursor, firstDone, last] = await Promise.all([
+  const [spaces, tasks, attachments, notes, settings, outbox, cursor, firstDone, last] = await Promise.all([
     idbGetAll<Space>("spaces"),
     idbGetAll<Task>("tasks"),
     idbGetAll<Attachment>("attachments"),
+    idbGetAll<Note>("notes"),
     idbGetAll<Setting>("settings"),
     idbGetAll<OutboxEntry>("outbox"),
     idbGet<{ key: string; value: number }>("meta", "cursor"),
@@ -134,6 +138,7 @@ async function doInit() {
     spaces,
     tasks: tasks.map(normalizeTask),
     attachments,
+    notes,
     settings: Object.fromEntries(settings.map((s) => [s.key, s])),
     sync: {
       status: "idle",
@@ -167,7 +172,7 @@ function scheduleSync() {
   timer = setTimeout(() => void syncNow(), 700);
 }
 
-function pickTable(table: Table, id: string): { rec: Space | Task | Attachment | Setting | undefined } {
+function pickTable(table: Table, id: string): { rec: Space | Task | Attachment | Note | Setting | undefined } {
   switch (table) {
     case "spaces":
       return { rec: state.spaces.find((x) => x.id === id) };
@@ -175,6 +180,8 @@ function pickTable(table: Table, id: string): { rec: Space | Task | Attachment |
       return { rec: state.tasks.find((x) => x.id === id) };
     case "attachments":
       return { rec: state.attachments.find((x) => x.id === id) };
+    case "notes":
+      return { rec: state.notes.find((x) => x.id === id) };
     case "settings":
       return { rec: state.settings[id] };
   }
@@ -234,6 +241,7 @@ async function runSync(): Promise<boolean> {
       }
       if (!res.ok) throw new Error(`sync ${res.status}`);
       const data = (await res.json()) as Required<SyncPayload> & { cursor: number };
+      data.notes ??= []; // a server that does not know notes yet
 
       // Drop outbox entries that were sent and not edited again meanwhile.
       const cleared: string[] = [...orphaned];
@@ -248,6 +256,7 @@ async function runSync(): Promise<boolean> {
       }
 
       await mergePulled(data);
+      pulledThisRun = true;
       syncCursor = Math.max(syncCursor, data.cursor);
       await idbPutMany("meta", [
         { key: "cursor", value: syncCursor },
@@ -275,8 +284,9 @@ async function mergePulled(data: Required<SyncPayload>) {
   const spaces = new Map(state.spaces.map((x) => [x.id, x]));
   const tasks = new Map(state.tasks.map((x) => [x.id, x]));
   const atts = new Map(state.attachments.map((x) => [x.id, x]));
+  const notes = new Map(state.notes.map((x) => [x.id, x]));
   const settings = { ...state.settings };
-  const ch = { spaces: [] as Space[], tasks: [] as Task[], atts: [] as Attachment[], settings: [] as Setting[] };
+  const ch = { spaces: [] as Space[], tasks: [] as Task[], atts: [] as Attachment[], notes: [] as Note[], settings: [] as Setting[] };
 
   for (const s of data.spaces) {
     if (newer(s, spaces.get(s.id))) {
@@ -298,6 +308,12 @@ async function mergePulled(data: Required<SyncPayload>) {
       if (a.deleted) void idbDelete("blobs", a.id);
     }
   }
+  for (const n of data.notes ?? []) {
+    if (newer(n, notes.get(n.id))) {
+      notes.set(n.id, n);
+      ch.notes.push(n);
+    }
+  }
   for (const s of data.settings) {
     if (newer(s, settings[s.key])) {
       settings[s.key] = s;
@@ -305,17 +321,19 @@ async function mergePulled(data: Required<SyncPayload>) {
     }
   }
 
-  if (!ch.spaces.length && !ch.tasks.length && !ch.atts.length && !ch.settings.length) return;
+  if (!ch.spaces.length && !ch.tasks.length && !ch.atts.length && !ch.notes.length && !ch.settings.length) return;
   await Promise.all([
     idbPutMany("spaces", ch.spaces),
     idbPutMany("tasks", ch.tasks),
     idbPutMany("attachments", ch.atts),
+    idbPutMany("notes", ch.notes),
     idbPutMany("settings", ch.settings),
   ]);
   setState({
     spaces: [...spaces.values()],
     tasks: [...tasks.values()],
     attachments: [...atts.values()],
+    notes: [...notes.values()],
     settings,
   });
 }
@@ -391,11 +409,15 @@ export function deleteSpace(id: string) {
   const goneAtts = state.attachments
     .filter((a) => goneIds.has(a.task_id) && !a.deleted)
     .map((a) => ({ ...a, deleted: true, updated_at: bump(a.updated_at) }));
+  const goneNotes = state.notes.filter((n) => n.space_id === id && !n.deleted).map((n) => ({ ...n, deleted: true, updated_at: bump(n.updated_at) }));
   setState({
     spaces: state.spaces.map((s) => (s.id === id ? space : s)),
     tasks: state.tasks.map((x) => gone.find((g) => g.id === x.id) ?? x),
     attachments: state.attachments.map((a) => goneAtts.find((g) => g.id === a.id) ?? a),
+    notes: state.notes.map((n) => goneNotes.find((g) => g.id === n.id) ?? n),
   });
+  void idbPutMany("notes", goneNotes).catch(swallow);
+  goneNotes.forEach((n) => queue("notes", n.id));
   void idbPut("spaces", space).catch(swallow);
   void idbPutMany("tasks", gone).catch(swallow);
   void idbPutMany("attachments", goneAtts).catch(swallow);
@@ -574,6 +596,57 @@ export function deleteAttachment(id: string) {
 export async function getLocalBlob(id: string): Promise<Blob | null> {
   const row = await idbGet<BlobRow>("blobs", id);
   return row?.blob ?? null;
+}
+
+/* ------------------------------------------------------------------- notes */
+
+export function createNote(spaceId: string, text = ""): Note {
+  const t = now();
+  const note: Note = { id: uid(), space_id: spaceId, text, created_at: t, updated_at: t, deleted: false };
+  setState({ notes: [...state.notes, note] });
+  void idbPut("notes", note).catch(swallow);
+  queue("notes", note.id);
+  return note;
+}
+
+export function updateNote(id: string, text: string) {
+  const prev = state.notes.find((n) => n.id === id);
+  if (!prev || prev.text === text) return;
+  const next: Note = { ...prev, text, updated_at: bump(prev.updated_at) };
+  setState({ notes: state.notes.map((n) => (n.id === id ? next : n)) });
+  void idbPut("notes", next).catch(swallow);
+  queue("notes", id);
+}
+
+export function deleteNote(id: string) {
+  const prev = state.notes.find((n) => n.id === id);
+  if (!prev || prev.deleted) return;
+  const next: Note = { ...prev, deleted: true, updated_at: bump(prev.updated_at) };
+  setState({ notes: state.notes.map((n) => (n.id === id ? next : n)) });
+  void idbPut("notes", next).catch(swallow);
+  queue("notes", id);
+}
+
+/** The live notes of a space (or of the dashboard), newest edit first. */
+export function notesOf(spaceId: string, s: AppState = state): Note[] {
+  return s.notes.filter((n) => n.space_id === spaceId && !n.deleted).sort((a, b) => b.updated_at - a.updated_at);
+}
+
+let legacyDone = false;
+let pulledThisRun = false; // a pull finished in this session, so the notes other devices made are known here
+/**
+ * Once per run, after the first pull of the session (so the notes other devices already carried over are known): each space's old single note, and the
+ * dashboard's, become the first note of that space. The old texts are left where they are (nothing is erased); see `legacyNotes`.
+ */
+export function migrateLegacyNotes() {
+  if (legacyDone || !state.ready || !pulledThisRun) return;
+  legacyDone = true;
+  const dash = state.settings["dashboardNote"]?.value;
+  const made = legacyNotes(state.spaces, typeof dash === "string" ? dash : "", new Set(state.notes.map((n) => n.id)));
+  if (!made.length) return;
+  setState({ notes: [...state.notes, ...made] });
+  void idbPutMany("notes", made).catch(swallow);
+  made.forEach((n) => queue("notes", n.id));
 }
 
 /* ---------------------------------------------------------------- settings */

@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 import { PRIORITIES_SQL, SUBTASKS_SQL, query, transaction } from "./db";
-import { sanitizeAttachment, sanitizeSetting, sanitizeSpace, sanitizeTask, type IncomingTask } from "./validate";
-import type { Attachment, Setting, Space, SyncPayload, Task } from "./types";
+import { sanitizeAttachment, sanitizeNote, sanitizeSetting, sanitizeSpace, sanitizeTask, type IncomingTask } from "./validate";
+import type { Attachment, Note, Setting, Space, SyncPayload, Task } from "./types";
 
 const MAX_BATCH = 2000;
 
@@ -13,8 +13,9 @@ export async function applyChanges(payload: SyncPayload): Promise<void> {
     .slice(0, MAX_BATCH)
     .map(sanitizeAttachment)
     .filter((x): x is Attachment => !!x);
+  const notes = (payload.notes ?? []).slice(0, MAX_BATCH).map(sanitizeNote).filter((x): x is Note => !!x);
   const settings = (payload.settings ?? []).slice(0, MAX_BATCH).map(sanitizeSetting).filter((x): x is Setting => !!x);
-  if (!spaces.length && !tasks.length && !attachments.length && !settings.length) return;
+  if (!spaces.length && !tasks.length && !attachments.length && !notes.length && !settings.length) return;
 
   await transaction(async (c: PoolClient) => {
     for (const s of spaces) {
@@ -71,6 +72,16 @@ export async function applyChanges(payload: SyncPayload): Promise<void> {
         [a.id, a.task_id, a.mime, a.size, a.created_at, a.updated_at, a.deleted],
       );
     }
+    for (const n of notes) {
+      await c.query(
+        `INSERT INTO notes (id, space_id, text, created_at, updated_at, deleted)
+         VALUES ($1,$2,$3,$4,$5,$6)
+         ON CONFLICT (id) DO UPDATE SET space_id=EXCLUDED.space_id, text=EXCLUDED.text, updated_at=EXCLUDED.updated_at,
+           deleted=EXCLUDED.deleted, seq=nextval('sync_seq')
+         WHERE notes.updated_at <= EXCLUDED.updated_at`,
+        [n.id, n.space_id, n.text, n.created_at, n.updated_at, n.deleted],
+      );
+    }
     for (const s of settings) {
       await c.query(
         `INSERT INTO settings (key, value, updated_at) VALUES ($1,$2::jsonb,$3)
@@ -88,7 +99,7 @@ export interface PullResult extends Required<SyncPayload> {
 
 /** Everything that changed after `since` (tombstones included). */
 export async function pullChanges(since: number): Promise<PullResult> {
-  const [spaces, tasks, attachments, settings] = await Promise.all([
+  const [spaces, tasks, attachments, notes, settings] = await Promise.all([
     query<Space & { seq: number }>(
       "SELECT id,name,color,sort,note,updated_at,deleted,seq FROM spaces WHERE seq > $1 ORDER BY seq",
       [since],
@@ -102,12 +113,16 @@ export async function pullChanges(since: number): Promise<PullResult> {
       "SELECT id,task_id,mime,size,created_at,updated_at,deleted,seq FROM attachments WHERE seq > $1 ORDER BY seq",
       [since],
     ),
+    query<Note & { seq: number }>(
+      "SELECT id,space_id,text,created_at,updated_at,deleted,seq FROM notes WHERE seq > $1 ORDER BY seq",
+      [since],
+    ),
     query<Setting & { seq: number }>("SELECT key,value,updated_at,seq FROM settings WHERE seq > $1 ORDER BY seq", [
       since,
     ]),
   ]);
   let cursor = since;
-  for (const rows of [spaces, tasks, attachments, settings]) {
+  for (const rows of [spaces, tasks, attachments, notes, settings]) {
     for (const r of rows) if (r.seq > cursor) cursor = r.seq;
   }
   const strip = <T extends { seq: number }>(rows: T[]) =>
@@ -121,6 +136,7 @@ export async function pullChanges(since: number): Promise<PullResult> {
     spaces: strip(spaces) as Space[],
     tasks: strip(tasks) as Task[],
     attachments: strip(attachments) as Attachment[],
+    notes: strip(notes) as Note[],
     settings: strip(settings) as Setting[],
   };
 }

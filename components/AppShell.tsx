@@ -5,7 +5,7 @@ import { parseHash, useHash, useToday } from "@/lib/hooks";
 import { useInboxToasts } from "@/lib/inbox-client";
 import { reduceMotion } from "@/lib/motion";
 import { recolorUpdates } from "@/lib/spaces";
-import { initStore, syncNow, updateSpace, useAppState } from "@/lib/store";
+import { initStore, migrateLegacyNotes, syncNow, updateSpace, useAppState } from "@/lib/store";
 import { processVoiceQueue } from "@/lib/voice";
 import { AgentChat } from "./AgentChat";
 import { Dashboard } from "./Dashboard";
@@ -129,6 +129,11 @@ export function AppShell() {
     if (!app.ready) return;
     for (const u of recolorUpdates(app.spaces)) updateSpace(u.id, { color: u.color });
   }, [app.ready, app.spaces]);
+
+  // The old single notes (of each space, and of the dashboard) become the first note of that space, once the first sync has told what exists
+  useEffect(() => {
+    if (app.ready && app.sync.lastSync) migrateLegacyNotes(); // `lastSync` changes when a pull finishes
+  }, [app.ready, app.sync.lastSync]);
 
   // Botti wrote something while the app is open
   useInboxToasts(app.ready, (count, last) => {

@@ -7,14 +7,14 @@ import { activeSpaces, getSetting, setSetting, useAppState, usePriorities } from
 import { CountUp } from "./CountUp";
 import { DayBoard } from "./DayBoard";
 import { FilterBar, useStoredFilters } from "./FilterBar";
-import { NoteEditor } from "./NoteEditor";
+import { NotesPanel } from "./NotesPanel";
+import { DASHBOARD_NOTES } from "@/lib/notes";
 import { SlidingPill } from "./SlidingPill";
 import { TaskList } from "./TaskList";
 import { cn, useUI } from "./ui";
 
 const SETTING = "dashboardSpaces";
 const DAYS_SETTING = "dashboardDays";
-const NOTE_SETTING = "dashboardNote";
 const DAY_OPTIONS = [5, 7, 10, "later"] as const; // the order of the buttons; 7 stays the default; "later" = the months board
 
 type View = "board" | "all" | "note";
@@ -123,14 +123,14 @@ export function Dashboard() {
         <div className="mb-5 grid grid-cols-3 gap-2 text-center" role="group" aria-label="תצוגות">
           <ViewButton active={false} onClick={goToday} label="היום" count={dueToday} tone="text-emerald-700" />
           <ViewButton active={view === "all"} onClick={() => pick("all")} label="כל המשימות" count={open.length} tone="text-slate-900" />
-          <ViewButton active={view === "note"} onClick={() => pick("note")} label="פתק" icon="📝" tone="text-amber-600" />
+          <ViewButton active={view === "note"} onClick={() => pick("note")} label="פתקים" icon="📝" tone="text-amber-600" />
         </div>
       </div>
 
       {/* each view rises into place when it is picked */}
       <div key={view} className="fx-view-in">
       {view === "note" ? (
-        <NoteEditor initial={getSetting<string>(NOTE_SETTING, "")} onSave={(text) => setSetting(NOTE_SETTING, text)} />
+        <NotesPanel spaceId={DASHBOARD_NOTES} />
       ) : selected.size === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-slate-500">
           בחר לפחות מרחב אחד כדי לראות משימות.

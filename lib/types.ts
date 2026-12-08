@@ -75,17 +75,28 @@ export interface Attachment {
   deleted: boolean;
 }
 
+/** One note. A space (or the dashboard, `space_id` = "dashboard") can have any number; its title is the first line of `text`. */
+export interface Note {
+  id: string;
+  space_id: string;
+  text: string;
+  created_at: number;
+  updated_at: number;
+  deleted: boolean;
+}
+
 export interface Setting {
   key: string;
   value: unknown;
   updated_at: number;
 }
 
-export type TableName = "spaces" | "tasks" | "attachments" | "settings";
+export type TableName = "spaces" | "tasks" | "attachments" | "notes" | "settings";
 
 export interface SyncPayload {
   spaces?: Space[];
   tasks?: Task[];
   attachments?: Attachment[];
+  notes?: Note[];
   settings?: Setting[];
 }

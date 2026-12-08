@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+import { DASHBOARD_NOTES, legacyNoteId, legacyNotes, notePreview, noteTitle, sortNotes } from "./notes";
+import type { Note } from "./types";
+
+const note = (id: string, updated_at: number): Note => ({ id, space_id: "s", text: "", created_at: 1, updated_at, deleted: false });
+
+describe("noteTitle / notePreview", () => {
+  it("the title is the first line that has text", () => {
+    expect(noteTitle("רעיונות להרצאה\nנקודה ראשונה")).toBe("רעיונות להרצאה");
+    expect(noteTitle("\n\n   שורה אחרי רווחים  \nעוד")).toBe("שורה אחרי רווחים");
+  });
+  it("an empty note is called 'פתק חדש'", () => {
+    expect(noteTitle("")).toBe("פתק חדש");
+    expect(noteTitle("  \n \n")).toBe("פתק חדש");
+  });
+  it("a very long first line is cut", () => {
+    const t = noteTitle("א".repeat(100));
+    expect(t.length).toBe(61);
+    expect(t.endsWith("…")).toBe(true);
+  });
+  it("the preview is what follows the title, on one line", () => {
+    expect(notePreview("כותרת\nשורה א\n\nשורה   ב")).toBe("שורה א שורה ב");
+    expect(notePreview("רק כותרת")).toBe("");
+    expect(notePreview("")).toBe("");
+  });
+});
+
+describe("sortNotes", () => {
+  it("newest edit first, and the input is not changed", () => {
+    const a = note("a", 5);
+    const b = note("b", 9);
+    const input = [a, b];
+    expect(sortNotes(input).map((n) => n.id)).toEqual(["b", "a"]);
+    expect(input.map((n) => n.id)).toEqual(["a", "b"]);
+  });
+});
+
+describe("legacyNotes (the old single notes become the first note)", () => {
+  const spaces = [
+    { id: "s1", note: "טקסט ישן", deleted: false },
+    { id: "s2", note: "   ", deleted: false },
+    { id: "s3", note: "של מרחב שנמחק", deleted: true },
+    { id: "s4", note: "כבר הועבר", deleted: false },
+  ];
+  it("creates one note per space that has text, plus the dashboard's", () => {
+    const out = legacyNotes(spaces, "פתק הדשבורד", new Set([legacyNoteId("s4")]));
+    expect(out.map((n) => [n.id, n.space_id, n.text])).toEqual([
+      ["note-s1", "s1", "טקסט ישן"],
+      ["note-dashboard", DASHBOARD_NOTES, "פתק הדשבורד"],
+    ]);
+  });
+  it("keeps the text exactly, and is as old as possible so a real edit anywhere always wins", () => {
+    const [n] = legacyNotes([{ id: "s1", note: "  א\nב  ", deleted: false }], "", new Set());
+    expect(n).toMatchObject({ text: "  א\nב  ", created_at: 1, updated_at: 1, deleted: false });
+  });
+  it("never makes a note again once it exists, even a deleted one; and settles", () => {
+    const first = legacyNotes(spaces, "x", new Set());
+    expect(legacyNotes(spaces, "x", new Set(first.map((n) => n.id)))).toEqual([]);
+  });
+  it("an empty dashboard note makes nothing", () => {
+    expect(legacyNotes([], "  ", new Set())).toEqual([]);
+  });
+});
