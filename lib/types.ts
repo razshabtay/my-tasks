@@ -20,6 +20,11 @@ export interface Repeat {
   nth?: number;
   nthWeekday?: number;
   end?: RepeatEnd;
+  /**
+   * Set while an unfinished occurrence has been carried to a later day (see lib/rollover.ts): the day it was really scheduled for.
+   * The next occurrence is worked out from it, so the rhythm never moves. Cleared when the task is ticked off or its date is changed by hand.
+   */
+  anchor?: string;
 }
 
 export interface Space {

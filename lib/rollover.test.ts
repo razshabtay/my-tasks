@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { followRollover, rolloverUpdates } from "./rollover";
+import { advanceRecurring, describeRepeat, normalizeRepeat } from "./recurrence";
+import { rolloverUpdates } from "./rollover";
 import type { Repeat, Task } from "./types";
 
 const TODAY = "2026-12-09"; // a Wednesday
@@ -24,27 +25,48 @@ describe("rolloverUpdates", () => {
     const [u] = rolloverUpdates([t], TODAY);
     expect(rolloverUpdates([{ ...t, due_date: u.due_date }], TODAY)).toEqual([]);
   });
-  it("a repeating task moves with its repetition following", () => {
-    const rep: Repeat = { unit: "week", interval: 1, weekdays: [0] }; // every Sunday
-    const t = task({ due_date: "2026-12-06", repeat: rep }); // Sunday
-    expect(rolloverUpdates([t], TODAY)).toEqual([{ id: t.id, due_date: TODAY, repeat: { unit: "week", interval: 1, weekdays: [3] } }]);
+  it("a repeating task keeps its rule exactly and remembers the day it was scheduled for", () => {
+    const rule: Repeat = { unit: "week", interval: 1, weekdays: [2] }; // every Tuesday
+    const t = task({ due_date: "2026-12-08", repeat: rule });
+    expect(rolloverUpdates([t], TODAY)).toEqual([{ id: t.id, due_date: TODAY, repeat: { ...rule, anchor: "2026-12-08" } }]);
+  });
+  it("an earlier carry-over is not forgotten when it is carried again", () => {
+    const t = task({ due_date: "2026-12-08", repeat: { unit: "day", interval: 1, anchor: "2026-12-05" } });
+    expect(rolloverUpdates([t], TODAY)[0].repeat?.anchor).toBe("2026-12-05");
   });
 });
 
-describe("followRollover", () => {
-  it("weekly with weekdays: every day moves by the same number of days, wrapping the week", () => {
-    const r: Repeat = { unit: "week", interval: 1, weekdays: [0, 4] };
-    expect(followRollover(r, "2026-12-06", "2026-12-08").weekdays).toEqual([2, 6]); // Sun->Tue, Thu->Sat
-    expect(followRollover({ ...r, weekdays: [5, 6] }, "2026-12-05", "2026-12-07").weekdays).toEqual([0, 1]); // Fri,Sat -> Sun,Mon
+describe("a carried-over repeating task keeps the rhythm", () => {
+  it("every Tuesday, not done on Tuesday: carried to Wednesday, done there, the next one is the next Tuesday", () => {
+    const rule: Repeat = { unit: "week", interval: 1, weekdays: [2] };
+    const [u] = rolloverUpdates([task({ due_date: "2026-12-08", repeat: rule })], TODAY);
+    const adv = advanceRecurring(u.due_date, u.repeat!, 0, TODAY);
+    expect(adv).toMatchObject({ finished: false, due_date: "2026-12-15", repeat: rule }); // no anchor left
   });
-  it("weekly without chosen weekdays, daily and yearly are left as they are", () => {
-    const w: Repeat = { unit: "week", interval: 1 };
-    expect(followRollover(w, "2026-12-06", "2026-12-09")).toEqual(w);
-    const d: Repeat = { unit: "day", interval: 2 };
-    expect(followRollover(d, "2026-12-06", "2026-12-09")).toEqual(d);
+  it("a weekly rule without chosen weekdays stays on its weekday (Tuesday), not on the day it was done", () => {
+    const rule: Repeat = { unit: "week", interval: 1 };
+    const [u] = rolloverUpdates([task({ due_date: "2026-12-08", repeat: rule })], TODAY);
+    expect(advanceRecurring(u.due_date, u.repeat!, 0, TODAY)).toMatchObject({ due_date: "2026-12-15" });
   });
-  it("monthly on the same date follows the new date", () => {
-    const m: Repeat = { unit: "month", interval: 1, monthMode: "date" };
-    expect(followRollover(m, "2026-12-05", "2026-12-09")).toMatchObject({ dayOfMonth: 9 });
+  it("monthly on the same date stays on that date", () => {
+    const rule: Repeat = { unit: "month", interval: 1, monthMode: "date" };
+    const [u] = rolloverUpdates([task({ due_date: "2026-12-05", repeat: rule })], TODAY);
+    expect(advanceRecurring(u.due_date, u.repeat!, 0, TODAY)).toMatchObject({ due_date: "2027-01-05" });
+  });
+  it("missed several days of a daily rule: the next is tomorrow, nothing piles up", () => {
+    const [u] = rolloverUpdates([task({ due_date: "2026-12-06", repeat: { unit: "day", interval: 1 } })], TODAY);
+    expect(advanceRecurring(u.due_date, u.repeat!, 0, TODAY)).toMatchObject({ due_date: "2026-12-10" });
+  });
+  it("every 2 weeks keeps its phase", () => {
+    const rule: Repeat = { unit: "week", interval: 2 };
+    const [u] = rolloverUpdates([task({ due_date: "2026-12-08", repeat: rule })], TODAY); // Tuesday
+    expect(advanceRecurring(u.due_date, u.repeat!, 0, TODAY)).toMatchObject({ due_date: "2026-12-22" });
+  });
+  it("the rule is still described by its original weekday", () => {
+    expect(describeRepeat({ unit: "week", interval: 1, anchor: "2026-12-08" }, TODAY)).toContain("ג׳");
+  });
+  it("the marker survives cleaning of untrusted input, and only as a real date", () => {
+    expect(normalizeRepeat({ unit: "day", interval: 1, anchor: "2026-12-08" })?.anchor).toBe("2026-12-08");
+    expect(normalizeRepeat({ unit: "day", interval: 1, anchor: "soon" })?.anchor).toBeUndefined();
   });
 });

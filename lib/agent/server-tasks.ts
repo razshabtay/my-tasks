@@ -11,7 +11,7 @@ import {
   resolvePriorities,
   type PriorityOrder,
 } from "../priority";
-import { advanceRecurring, followDueChange, normalizeRepeat } from "../recurrence";
+import { advanceRecurring, followDueChange, normalizeRepeat, withoutAnchor } from "../recurrence";
 import type { Priority, Repeat, Space, Status, Task } from "../types";
 import { MAX_SUBTASKS, MAX_SUBTASK_TITLE } from "../subtasks";
 
@@ -205,12 +205,15 @@ export async function updateTasks(ids: string[], patch: TaskPatch, today: string
           next.repeat = followDueChange(next.repeat, t.due_date, patch.due_date);
         }
       }
+      // a date chosen by hand starts a new rhythm (the carried-over marker goes)
+      if (next.repeat?.anchor && next.due_date !== t.due_date) next.repeat = withoutAnchor(next.repeat);
       if (next.repeat && !next.due_date) next.due_date = today;
       if (patch.done === true && !t.done) {
         if (next.repeat) {
           const adv = advanceRecurring(next.due_date, next.repeat, next.repeat_count, today);
           if (!adv.finished) {
             next.due_date = adv.due_date;
+            next.repeat = adv.repeat;
             next.repeat_count = adv.repeat_count;
             next.status = "todo";
             advanced++;

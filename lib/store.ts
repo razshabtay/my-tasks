@@ -12,7 +12,7 @@ import {
   type PriorityDef,
   type PriorityOrder,
 } from "./priority";
-import { advanceRecurring } from "./recurrence";
+import { advanceRecurring, withoutAnchor } from "./recurrence";
 import { legacyNotes } from "./notes";
 import { rolloverUpdates } from "./rollover";
 import type { Attachment, Note, Priority, Repeat, Setting, Space, Status, Subtask, SyncPayload, Task } from "./types";
@@ -481,14 +481,16 @@ export type TaskPatch = Partial<
   Pick<Task, "space_id" | "title" | "priorities" | "status" | "due_date" | "note" | "subtasks" | "labels" | "repeat" | "done" | "done_at" | "repeat_count" | "deleted" | "sort">
 >;
 
-export function updateTask(id: string, patch: TaskPatch): Task | undefined {
+export function updateTask(id: string, patch: TaskPatch, opts: { keepAnchor?: boolean } = {}): Task | undefined {
   const prev = state.tasks.find((x) => x.id === id);
   if (!prev) return undefined;
   // a new day, or new priorities, mean the old hand-placed position no longer applies: it slots in by priority again
   const dueChanged = patch.due_date !== undefined && patch.due_date !== prev.due_date;
   const prioChanged = patch.priorities !== undefined && !samePriorities(patch.priorities, prev.priorities);
   const resetSort = patch.sort === undefined && prev.sort >= MANUAL_BASE && (dueChanged || prioChanged);
-  const next: Task = { ...prev, ...patch, ...(resetSort ? { sort: 0 } : {}), updated_at: bump(prev.updated_at) };
+  let next: Task = { ...prev, ...patch, ...(resetSort ? { sort: 0 } : {}), updated_at: bump(prev.updated_at) };
+  // a date chosen by hand starts a new rhythm: the "carried over from" marker of a repeating task goes (only rollOverdue keeps it)
+  if (dueChanged && !opts.keepAnchor && next.repeat?.anchor) next = { ...next, repeat: withoutAnchor(next.repeat) };
   setState({ tasks: state.tasks.map((x) => (x.id === id ? next : x)) });
   void idbPut("tasks", next).catch(swallow);
   queue("tasks", id);
@@ -538,7 +540,7 @@ export function toggleComplete(id: string, today: string = todayStr()): Complete
   if (task.repeat) {
     const adv = advanceRecurring(task.due_date, task.repeat, task.repeat_count, today);
     if (!adv.finished) {
-      updateTask(id, { due_date: adv.due_date, repeat_count: adv.repeat_count, status: "todo" });
+      updateTask(id, { due_date: adv.due_date, repeat: adv.repeat, repeat_count: adv.repeat_count, status: "todo" });
       return { kind: "advanced", before: task, next: adv.due_date };
     }
     updateTask(id, { done: true, done_at: now(), repeat_count: adv.repeat_count });
@@ -616,7 +618,7 @@ export function rollOverdue(today: string): Task[] {
     const prev = state.tasks.find((t) => t.id === u.id);
     if (!prev) continue;
     before.push(prev);
-    updateTask(u.id, { due_date: u.due_date, ...(u.repeat ? { repeat: u.repeat } : {}) });
+    updateTask(u.id, { due_date: u.due_date, ...(u.repeat ? { repeat: u.repeat } : {}) }, { keepAnchor: true });
   }
   return before;
 }

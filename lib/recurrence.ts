@@ -28,6 +28,7 @@ export function normalizeRepeat(x: unknown): Repeat | null {
       out.nthWeekday = wd >= 0 && wd <= 6 ? wd : 0;
     }
   }
+  if (typeof r.anchor === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.anchor)) out.anchor = r.anchor;
   const e = r.end;
   if (e && typeof e === "object") {
     if (e.type === "date" && typeof e.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.date)) {
@@ -98,8 +99,16 @@ export function nextOccurrence(r: Repeat, anchor: string, after: string): string
   return null;
 }
 
+/** The rule without the carried-over marker (the task is on a real occurrence again). */
+export function withoutAnchor(r: Repeat): Repeat {
+  if (r.anchor === undefined) return r;
+  const { anchor, ...rest } = r;
+  void anchor;
+  return rest;
+}
+
 export type Advance =
-  | { finished: false; due_date: string; repeat_count: number }
+  | { finished: false; due_date: string; repeat_count: number; repeat: Repeat }
   | { finished: true; repeat_count: number };
 
 /**
@@ -113,19 +122,20 @@ export function advanceRecurring(
   repeatCount: number,
   today: string,
 ): Advance {
-  const anchor = dueDate ?? today;
+  const anchor = repeat.anchor ?? dueDate ?? today; // a carried-over task keeps the rhythm of its original day
   const after = dueDate && dueDate > today ? dueDate : today;
   const count = repeatCount + 1;
   if (repeat.end?.type === "count" && count >= repeat.end.count) return { finished: true, repeat_count: count };
   const next = nextOccurrence(repeat, anchor, after);
   if (!next) return { finished: true, repeat_count: count };
-  return { finished: false, due_date: next, repeat_count: count };
+  return { finished: false, due_date: next, repeat_count: count, repeat: withoutAnchor(repeat) };
 }
 
 const NTH_WORD: Record<number, string> = { 1: "הראשון", 2: "השני", 3: "השלישי", 4: "הרביעי", [-1]: "האחרון" };
 
 /** Hebrew description of a rule, e.g. "כל שבוע בימים א׳, ג׳". */
-export function describeRepeat(r: Repeat, anchor?: string | null, today?: string): string {
+export function describeRepeat(r: Repeat, dueOrAnchor?: string | null, today?: string): string {
+  const anchor = r.anchor ?? dueOrAnchor;
   const n = r.interval || 1;
   let s: string;
   switch (r.unit) {

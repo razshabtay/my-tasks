@@ -76,12 +76,13 @@ describe("advanceRecurring (checking off a recurring task)", () => {
       finished: false,
       due_date: "2026-12-06",
       repeat_count: 1,
+      repeat: { unit: "day", interval: 1 },
     });
   });
   it("completing early moves to the occurrence after the due date, not after today", () => {
     // weekly Thursday due 12-10, done on Saturday 12-05 -> 12-17
     const a = advanceRecurring("2026-12-10", { unit: "week", interval: 1 }, 3, TODAY);
-    expect(a).toEqual({ finished: false, due_date: "2026-12-17", repeat_count: 4 });
+    expect(a).toEqual({ finished: false, due_date: "2026-12-17", repeat_count: 4, repeat: { unit: "week", interval: 1 } });
   });
   it("an overdue task skips missed occurrences and lands in the future", () => {
     // weekly on Thursday, due 12-03 (overdue), done on 12-05 -> 12-10
