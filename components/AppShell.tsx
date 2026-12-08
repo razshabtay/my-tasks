@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { parseHash, useHash, useToday } from "@/lib/hooks";
 import { useInboxToasts } from "@/lib/inbox-client";
 import { reduceMotion } from "@/lib/motion";
-import { initStore, syncNow, useAppState } from "@/lib/store";
+import { recolorUpdates } from "@/lib/spaces";
+import { initStore, syncNow, updateSpace, useAppState } from "@/lib/store";
 import { processVoiceQueue } from "@/lib/voice";
 import { AgentChat } from "./AgentChat";
 import { Dashboard } from "./Dashboard";
@@ -121,6 +122,13 @@ export function AppShell() {
     navigator.serviceWorker.addEventListener("message", onMessage);
     return () => navigator.serviceWorker.removeEventListener("message", onMessage);
   }, [toast]);
+
+  // The spaces that still wear the first palette's colours are painted with the current palette's (matched by colour, see `recolorUpdates`).
+  // Every device does it and it settles by itself: a repainted space no longer matches, so nothing loops and a hand-picked colour stays.
+  useEffect(() => {
+    if (!app.ready) return;
+    for (const u of recolorUpdates(app.spaces)) updateSpace(u.id, { color: u.color });
+  }, [app.ready, app.spaces]);
 
   // Botti wrote something while the app is open
   useInboxToasts(app.ready, (count, last) => {
