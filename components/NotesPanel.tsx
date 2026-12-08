@@ -95,7 +95,7 @@ export function NotesPanel({ spaceId }: { spaceId: string }) {
       <section className={cn("min-w-0 flex-1", !open && "hidden md:block")}>
         {open ? (
           <>
-            <div className="mb-2 flex items-center gap-2">
+            <div className="mb-2 flex max-w-3xl items-center gap-2">
               <button
                 type="button"
                 onClick={() => show(null)}
