@@ -88,8 +88,10 @@ CREATE TABLE IF NOT EXISTS notes (
   created_at bigint NOT NULL,
   updated_at bigint NOT NULL,
   deleted boolean NOT NULL DEFAULT false,
+  sort integer NOT NULL DEFAULT 0,
   seq bigint NOT NULL DEFAULT nextval('sync_seq')
 );
+ALTER TABLE notes ADD COLUMN IF NOT EXISTS sort integer NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS settings (
   key text PRIMARY KEY,

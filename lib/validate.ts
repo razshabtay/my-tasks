@@ -88,6 +88,8 @@ export function sanitizeNote(x: unknown): Note | null {
     created_at: num(o.created_at, now),
     updated_at: num(o.updated_at, now),
     deleted: o.deleted === true,
+    // an older app does not send it: leave undefined so the server keeps the position it has
+    ...(o.sort === undefined ? {} : { sort: Math.max(0, Math.min(100_000, Math.floor(num(o.sort)))) }),
   };
 }
 

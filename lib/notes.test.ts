@@ -73,3 +73,12 @@ describe("noteColorIndex", () => {
     }
   });
 });
+
+describe("sortNotes by hand", () => {
+  const n = (id: string, updated_at: number, sort?: number): Note => ({ ...note(id, updated_at), sort });
+  it("unplaced notes first (newest edit), then placed ones by position; edits do not move a placed note", () => {
+    const list = [n("p2", 90, 2), n("p1", 10, 1), n("new-old", 50), n("new-new", 99, 0)];
+    expect(sortNotes(list).map((x) => x.id)).toEqual(["new-new", "new-old", "p1", "p2"]);
+    expect(sortNotes([n("p1", 500, 1), n("p2", 1, 2)]).map((x) => x.id)).toEqual(["p1", "p2"]);
+  });
+});

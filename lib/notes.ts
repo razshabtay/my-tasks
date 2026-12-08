@@ -24,9 +24,19 @@ export function notePreview(text: string): string {
   return rest.length > 80 ? `${rest.slice(0, 80)}…` : rest;
 }
 
-/** Newest edit first. */
+/**
+ * The list order: notes not placed by hand (sort 0 or missing: new ones) first, newest edit first; then the hand-placed ones in the order the
+ * user gave them. Editing a placed note does not move it.
+ */
 export function sortNotes(notes: readonly Note[]): Note[] {
-  return [...notes].sort((a, b) => b.updated_at - a.updated_at);
+  return [...notes].sort((a, b) => {
+    const pa = a.sort ?? 0;
+    const pb = b.sort ?? 0;
+    if (!pa && !pb) return b.updated_at - a.updated_at;
+    if (!pa) return -1;
+    if (!pb) return 1;
+    return pa - pb || b.updated_at - a.updated_at;
+  });
 }
 
 /**

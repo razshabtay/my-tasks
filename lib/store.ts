@@ -13,7 +13,7 @@ import {
   type PriorityOrder,
 } from "./priority";
 import { advanceRecurring, withoutAnchor } from "./recurrence";
-import { legacyNotes } from "./notes";
+import { legacyNotes, sortNotes } from "./notes";
 import { rolloverUpdates } from "./rollover";
 import type { Attachment, Note, Priority, Repeat, Setting, Space, Status, Subtask, SyncPayload, Task } from "./types";
 
@@ -652,9 +652,27 @@ export function deleteNote(id: string) {
   queue("notes", id);
 }
 
-/** The live notes of a space (or of the dashboard), newest edit first. */
+/** Saves the order the user dragged the notes into (`orderedIds` = top first) as hand-made positions 1..n; only notes whose position changed are touched. */
+export function reorderNotes(orderedIds: string[]) {
+  const changed: Note[] = [];
+  const next = state.notes.map((n) => {
+    const i = orderedIds.indexOf(n.id);
+    if (i < 0 || n.sort === i + 1) return n;
+    const m: Note = { ...n, sort: i + 1, updated_at: bump(n.updated_at) };
+    changed.push(m);
+    return m;
+  });
+  if (!changed.length) return;
+  setState({ notes: next });
+  for (const n of changed) {
+    void idbPut("notes", n).catch(swallow);
+    queue("notes", n.id);
+  }
+}
+
+/** The live notes of a space (or of the dashboard) in list order (see `sortNotes`). */
 export function notesOf(spaceId: string, s: AppState = state): Note[] {
-  return s.notes.filter((n) => n.space_id === spaceId && !n.deleted).sort((a, b) => b.updated_at - a.updated_at);
+  return sortNotes(s.notes.filter((n) => n.space_id === spaceId && !n.deleted));
 }
 
 let legacyDone = false;

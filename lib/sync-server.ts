@@ -74,12 +74,12 @@ export async function applyChanges(payload: SyncPayload): Promise<void> {
     }
     for (const n of notes) {
       await c.query(
-        `INSERT INTO notes (id, space_id, text, created_at, updated_at, deleted)
-         VALUES ($1,$2,$3,$4,$5,$6)
+        `INSERT INTO notes (id, space_id, text, created_at, updated_at, deleted, sort)
+         VALUES ($1,$2,$3,$4,$5,$6,COALESCE($7::int,0))
          ON CONFLICT (id) DO UPDATE SET space_id=EXCLUDED.space_id, text=EXCLUDED.text, updated_at=EXCLUDED.updated_at,
-           deleted=EXCLUDED.deleted, seq=nextval('sync_seq')
+           deleted=EXCLUDED.deleted, sort=COALESCE($7::int, notes.sort), seq=nextval('sync_seq')
          WHERE notes.updated_at <= EXCLUDED.updated_at`,
-        [n.id, n.space_id, n.text, n.created_at, n.updated_at, n.deleted],
+        [n.id, n.space_id, n.text, n.created_at, n.updated_at, n.deleted, n.sort ?? null],
       );
     }
     for (const s of settings) {
@@ -114,7 +114,7 @@ export async function pullChanges(since: number): Promise<PullResult> {
       [since],
     ),
     query<Note & { seq: number }>(
-      "SELECT id,space_id,text,created_at,updated_at,deleted,seq FROM notes WHERE seq > $1 ORDER BY seq",
+      "SELECT id,space_id,text,created_at,updated_at,deleted,sort,seq FROM notes WHERE seq > $1 ORDER BY seq",
       [since],
     ),
     query<Setting & { seq: number }>("SELECT key,value,updated_at,seq FROM settings WHERE seq > $1 ORDER BY seq", [

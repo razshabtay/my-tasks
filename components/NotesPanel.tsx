@@ -1,11 +1,13 @@
 "use client";
 
+import { DndContext, MouseSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent, type Modifier } from "@dnd-kit/core";
+import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { useEffect, useRef, useState } from "react";
-import { toDateStr, formatShort } from "@/lib/dates";
 import { noteColorIndex, notePreview, noteTitle } from "@/lib/notes";
-import { createNote, deleteNote, getState, notesOf, updateNote, useAppState } from "@/lib/store";
+import { createNote, deleteNote, getState, notesOf, reorderNotes, updateNote, useAppState } from "@/lib/store";
 import { NoteEditor } from "./NoteEditor";
-import { cn, useUI } from "./ui";
+import { cn } from "./ui";
 
 /** Soft colors for notes (full class names so Tailwind keeps them): list card, selected card, dot, writing area. */
 const NOTE_COLORS = [
@@ -16,12 +18,8 @@ const NOTE_COLORS = [
   { card: "bg-violet-50 border-violet-200", on: "border-violet-500 bg-violet-100", dot: "bg-violet-400", pad: "bg-violet-50 border-violet-300 focus:border-violet-500" },
   { card: "bg-orange-50 border-orange-200", on: "border-orange-500 bg-orange-100", dot: "bg-orange-400", pad: "bg-orange-50 border-orange-300 focus:border-orange-500" },
 ] as const;
+const lockX: Modifier = ({ transform }) => ({ ...transform, x: 0 });
 const colorOf = (id: string) => NOTE_COLORS[noteColorIndex(id)];
-
-/** An edit date for the list ("" for a note carried over from the old single note, which has no real date). */
-function when(ms: number, today: string): string {
-  return ms < 1e11 ? "" : formatShort(toDateStr(new Date(ms)), today);
-}
 
 /**
  * The notes of one space (or of the dashboard): a list, newest edit first, and the open note beside it (on a phone: the list first, then
@@ -29,13 +27,24 @@ function when(ms: number, today: string): string {
  */
 export function NotesPanel({ spaceId }: { spaceId: string }) {
   const app = useAppState();
-  const { today } = useUI();
   const notes = notesOf(spaceId, app);
   // on a wide screen the newest note is open to begin with; on a phone you start from the list
   const [openId, setOpenId] = useState<string | null>(() =>
     typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches ? (notesOf(spaceId)[0]?.id ?? null) : null,
   );
   const [asking, setAsking] = useState(false);
+  // mouse: drag after a few pixels; touch: press and hold (so scrolling the list still works)
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
+  );
+  function onDragEnd({ active, over }: DragEndEvent) {
+    if (!over || active.id === over.id) return;
+    const ids = notes.map((n) => n.id);
+    const from = ids.indexOf(String(active.id));
+    const to = ids.indexOf(String(over.id));
+    if (from >= 0 && to >= 0) reorderNotes(arrayMove(ids, from, to));
+  }
   const open = notes.find((n) => n.id === openId);
 
   // an empty note is dropped once you leave it (after the editor has saved what was typed last)
@@ -79,30 +88,33 @@ export function NotesPanel({ spaceId }: { spaceId: string }) {
             אין פתקים עדיין. לחץ על ״פתק חדש״ כדי להתחיל.
           </div>
         ) : (
-          <ul className="space-y-1.5">
-            {notes.map((n, i) => (
-              <li key={n.id} className="fx-card-in" style={{ animationDelay: `${Math.min(i, 8) * 45}ms` }}>
-                <button
-                  type="button"
-                  onClick={() => show(n.id)}
-                  aria-current={n.id === openId}
-                  className={cn(
-                    "block w-full rounded-xl border px-3 py-2.5 text-start transition",
-                    n.id === openId ? colorOf(n.id).on : cn(colorOf(n.id).card, "hover:brightness-95"),
-                  )}
-                >
-                  <div className="flex items-center gap-2">
-                    <span className={cn("h-2.5 w-2.5 shrink-0 rounded-full", colorOf(n.id).dot, n.id === openId && "fx-dot-pulse")} />
-                    <span className="truncate text-sm font-semibold text-slate-900">{noteTitle(n.text)}</span>
-                  </div>
-                  <div className="mt-0.5 flex gap-2 ps-[1.125rem] text-xs text-slate-600">
-                    {when(n.updated_at, today) && <span className="shrink-0">{when(n.updated_at, today)}</span>}
-                    <span className="truncate">{notePreview(n.text)}</span>
-                  </div>
-                </button>
-              </li>
-            ))}
-          </ul>
+          <DndContext id={`notes-${spaceId}`} sensors={sensors} collisionDetection={closestCenter} modifiers={[lockX]} onDragEnd={onDragEnd}>
+            <SortableContext items={notes.map((n) => n.id)} strategy={verticalListSortingStrategy}>
+              <ul className="space-y-1.5">
+                {notes.map((n, i) => (
+                  <SortableNote key={n.id} id={n.id} delay={Math.min(i, 8) * 45}>
+                    <button
+                      type="button"
+                      onClick={() => show(n.id)}
+                      aria-current={n.id === openId}
+                      className={cn(
+                        "block w-full select-none rounded-xl border px-3 py-2.5 text-start transition [-webkit-touch-callout:none]",
+                        n.id === openId ? colorOf(n.id).on : cn(colorOf(n.id).card, "hover:brightness-95"),
+                      )}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className={cn("h-2.5 w-2.5 shrink-0 rounded-full", colorOf(n.id).dot, n.id === openId && "fx-dot-pulse")} />
+                        <span className="truncate text-sm font-semibold text-slate-900">{noteTitle(n.text)}</span>
+                      </div>
+                      <div className="mt-0.5 flex gap-2 ps-[1.125rem] text-xs text-slate-600">
+                        <span className="truncate">{notePreview(n.text)}</span>
+                      </div>
+                    </button>
+                  </SortableNote>
+                ))}
+              </ul>
+            </SortableContext>
+          </DndContext>
         )}
       </aside>
 
@@ -158,5 +170,19 @@ export function NotesPanel({ spaceId }: { spaceId: string }) {
         )}
       </section>
     </div>
+  );
+}
+
+function SortableNote({ id, delay, children }: { id: string; delay: number; children: React.ReactNode }) {
+  const { setNodeRef, listeners, transform, transition, isDragging } = useSortable({ id });
+  return (
+    <li
+      ref={setNodeRef}
+      {...listeners}
+      style={{ transform: CSS.Translate.toString(transform), transition, animationDelay: `${delay}ms` }}
+      className={cn("fx-card-in", isDragging && "relative z-20 opacity-90 shadow-lg")}
+    >
+      {children}
+    </li>
   );
 }

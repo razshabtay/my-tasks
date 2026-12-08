@@ -88,6 +88,8 @@ export interface Note {
   created_at: number;
   updated_at: number;
   deleted: boolean;
+  /** Hand-made position (1 = top). 0 or missing: not placed by hand yet, so it sits above the placed ones, newest edit first. */
+  sort?: number;
 }
 
 export interface Setting {
