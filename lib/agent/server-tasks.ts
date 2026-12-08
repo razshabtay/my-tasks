@@ -12,7 +12,7 @@ import {
   type PriorityOrder,
 } from "../priority";
 import { advanceRecurring, followDueChange, normalizeRepeat, withoutAnchor } from "../recurrence";
-import type { Priority, Repeat, Space, Status, Task } from "../types";
+import type { Note, Priority, Repeat, Space, Status, Task } from "../types";
 import { MAX_SUBTASKS, MAX_SUBTASK_TITLE } from "../subtasks";
 
 export interface TaskFilter {
@@ -50,6 +50,17 @@ export interface TaskPatch {
 const COLS = `id,space_id,title,priority,${PRIORITIES_SQL} AS priorities,${SUBTASKS_SQL} AS subtasks,status,done,done_at,due_date,note,labels,repeat,repeat_count,sort,created_at,updated_at,deleted`;
 
 /** The user's priority definitions (built-ins + their own), from the synced `priorities` setting. */
+/** The notes the agent may search: those of the selected spaces, and the dashboard's own notes (all newest first, capped). */
+export async function loadNotesInScope(spaceIds: string[], withDashboard: boolean): Promise<Note[]> {
+  const ids = withDashboard ? [...spaceIds, "dashboard"] : spaceIds;
+  if (!ids.length) return [];
+  const rows = await query<Note>(
+    "SELECT id,space_id,text,created_at,updated_at,deleted FROM notes WHERE deleted=false AND space_id = ANY($1) ORDER BY updated_at DESC LIMIT 1000",
+    [ids],
+  );
+  return rows;
+}
+
 export async function loadPriorityOrder(): Promise<PriorityOrder> {
   const rows = await query<{ value: unknown }>("SELECT value FROM settings WHERE key = 'priorities'");
   return makePriorityOrder(resolvePriorities(rows[0]?.value));

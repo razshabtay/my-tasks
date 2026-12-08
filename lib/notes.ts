@@ -62,3 +62,52 @@ export function noteColorIndex(id: string): number {
   for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
   return h % 6;
 }
+
+/**
+ * Colors of the notes in the list, top to bottom: each note's own pseudo-random color (from its id, so it is stable), moved on to
+ * another one when it would equal the color of the note above it. Display only: nothing is stored.
+ */
+export function noteColors(notes: ReadonlyArray<Pick<Note, "id">>): Map<string, number> {
+  const out = new Map<string, number>();
+  let prev = -1;
+  for (const n of notes) {
+    let c = noteColorIndex(n.id);
+    if (c === prev) c = (c + 1 + (noteColorIndex(`${n.id}~`) % 5)) % 6; // a different one of the other five
+    out.set(n.id, c);
+    prev = c;
+  }
+  return out;
+}
+
+export interface NoteMatch {
+  id: string;
+  space_id: string;
+  title: string;
+  /** A stretch of the text around the first match (or the start of the note). */
+  excerpt: string;
+  updated_at: number;
+}
+
+/** Notes whose text contains every word of `query` (any case), newest edit first, with an excerpt around the first hit. */
+export function searchNotes(notes: readonly Note[], query: string, limit = 10): NoteMatch[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const hits: NoteMatch[] = [];
+  for (const n of [...notes].sort((a, b) => b.updated_at - a.updated_at)) {
+    if (n.deleted) continue;
+    const lower = n.text.toLowerCase();
+    if (!words.every((w) => lower.includes(w))) continue;
+    const at = lower.indexOf(words[0]);
+    const from = Math.max(0, at - 80);
+    const slice = n.text.slice(from, from + 320).replace(/\s+/g, " ").trim();
+    hits.push({
+      id: n.id,
+      space_id: n.space_id,
+      title: noteTitle(n.text),
+      excerpt: `${from > 0 ? "…" : ""}${slice}${from + 320 < n.text.length ? "…" : ""}`,
+      updated_at: n.updated_at,
+    });
+    if (hits.length >= limit) break;
+  }
+  return hits;
+}

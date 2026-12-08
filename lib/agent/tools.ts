@@ -3,6 +3,7 @@ import { isDateStr } from "../dates";
 import { query } from "../db";
 import { GROK_PENDING_TTL_MS } from "../inbox";
 import { MANUAL_BASE, type PriorityOrder } from "../priority";
+import { searchNotes } from "../notes";
 import { normalizeRepeat } from "../recurrence";
 import type { Space, Status } from "../types";
 import { delegateToGrok, gmailConnected, grokConfigured, isEmail, sendGmail } from "./external";
@@ -13,6 +14,7 @@ import {
   cleanPriorityRefs,
   deleteTasks,
   insertTasks,
+  loadNotesInScope,
   loadTasks,
   summarize,
   toView,
@@ -241,6 +243,24 @@ export function toolDefs(order: PriorityOrder, source: "app" | "grok" = "app") {
       },
     },
   ];
+  if (source === "app") {
+    defs.push({
+      type: "function",
+      function: {
+        name: "search_notes",
+        description:
+          "Search inside the TEXT of the user's notes (the free-writing notes of the selected spaces and of the dashboard). Finds notes that contain every word of the query; returns each note's title, where it lives and an excerpt around the hit. Read-only. For searching tasks use read_tasks with filter.text instead.",
+        parameters: {
+          type: "object",
+          properties: {
+            query: { type: "string", description: "Words to find, all of which must appear in the note." },
+            limit: { type: "integer", description: "Max notes to return, default 10, max 20." },
+          },
+          required: ["query"],
+        },
+      },
+    });
+  }
   if (grokConfigured() && source === "app") {
     defs.push({
       type: "function",
@@ -375,6 +395,24 @@ async function plan(name: string, args: Record<string, unknown>, ctx: AgentCtx):
         preview: [],
         requiresPin: false,
         needsConfirm: false,
+      };
+    }
+    case "search_notes": {
+      if (ctx.source === "grok") return { error: "search_notes is not available here" };
+      const q = typeof args.query === "string" ? args.query.trim().slice(0, 200) : "";
+      if (!q) return { error: "query is required" };
+      const limit = Math.min(20, Math.max(1, Math.floor(Number(args.limit)) || 10));
+      const matches = searchNotes(await loadNotesInScope(spaceIds, true), q, limit);
+      return {
+        result: {
+          shown: matches.length,
+          notes: matches.map((m) => ({
+            title: m.title,
+            where: spaceNames.get(m.space_id) ?? "דשבורד",
+            excerpt: m.excerpt,
+            last_edit: new Date(m.updated_at).toISOString().slice(0, 10),
+          })),
+        },
       };
     }
     case "summarize_tasks": {

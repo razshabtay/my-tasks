@@ -4,7 +4,7 @@ import { DndContext, MouseSensor, TouchSensor, closestCenter, useSensor, useSens
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useEffect, useRef, useState } from "react";
-import { noteColorIndex, notePreview, noteTitle } from "@/lib/notes";
+import { noteColors, notePreview, noteTitle } from "@/lib/notes";
 import { createNote, deleteNote, getState, notesOf, reorderNotes, updateNote, useAppState } from "@/lib/store";
 import { NoteEditor } from "./NoteEditor";
 import { cn } from "./ui";
@@ -19,7 +19,6 @@ const NOTE_COLORS = [
   { card: "bg-orange-50 border-orange-200", on: "border-orange-500 bg-orange-100", dot: "bg-orange-400", pad: "bg-orange-50 border-orange-300 focus:border-orange-500" },
 ] as const;
 const lockX: Modifier = ({ transform }) => ({ ...transform, x: 0 });
-const colorOf = (id: string) => NOTE_COLORS[noteColorIndex(id)];
 
 /**
  * The notes of one space (or of the dashboard): a list, newest edit first, and the open note beside it (on a phone: the list first, then
@@ -28,6 +27,8 @@ const colorOf = (id: string) => NOTE_COLORS[noteColorIndex(id)];
 export function NotesPanel({ spaceId }: { spaceId: string }) {
   const app = useAppState();
   const notes = notesOf(spaceId, app);
+  const colors = noteColors(notes);
+  const colorOf = (id: string) => NOTE_COLORS[colors.get(id) ?? 0];
   // on a wide screen the newest note is open to begin with; on a phone you start from the list
   const [openId, setOpenId] = useState<string | null>(() =>
     typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches ? (notesOf(spaceId)[0]?.id ?? null) : null,

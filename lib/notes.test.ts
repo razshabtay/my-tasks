@@ -82,3 +82,30 @@ describe("sortNotes by hand", () => {
     expect(sortNotes([n("p1", 500, 1), n("p2", 1, 2)]).map((x) => x.id)).toEqual(["p1", "p2"]);
   });
 });
+
+import { noteColors, searchNotes } from "./notes";
+describe("noteColors", () => {
+  it("never gives two neighbours the same color, and is stable", () => {
+    const list = Array.from({ length: 300 }, (_, i) => ({ id: `id-${i}-${i * 7}` }));
+    const m = noteColors(list);
+    for (let i = 1; i < list.length; i++) expect(m.get(list[i].id)).not.toBe(m.get(list[i - 1].id));
+    expect(noteColors(list).get("id-5-35")).toBe(m.get("id-5-35"));
+    expect(new Set(m.values()).size).toBe(6);
+  });
+});
+describe("searchNotes", () => {
+  const mk = (id: string, text: string, updated_at: number, deleted = false): Note => ({ id, space_id: "s", text, created_at: 1, updated_at, deleted });
+  const list = [mk("a", "רעיונות\nלהרצאה על ריצה", 1), mk("b", "קניות\nחלב ולחם", 2), mk("c", "ריצה בבוקר\nרעיון", 3), mk("d", "ריצה", 4, true)];
+  it("finds notes holding every word, newest first, ignoring deleted", () => {
+    expect(searchNotes(list, "ריצה").map((x) => x.id)).toEqual(["c", "a"]);
+    expect(searchNotes(list, "ריצה רעיון").map((x) => x.id)).toEqual(["c"]);
+    expect(searchNotes(list, "   ")).toEqual([]);
+    expect(searchNotes(list, "ריצה", 1)).toHaveLength(1);
+  });
+  it("gives a title and an excerpt around the hit", () => {
+    const long = mk("l", `${"x ".repeat(200)}מילה נדירה ${"y ".repeat(200)}`, 5);
+    const [m] = searchNotes([long], "נדירה");
+    expect(m.excerpt).toContain("נדירה");
+    expect(m.excerpt.startsWith("…")).toBe(true);
+  });
+});
