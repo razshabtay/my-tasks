@@ -1,3 +1,4 @@
+import { AGENT_NAME } from "./agentName";
 import { diffDays, weekday } from "./dates";
 
 /** Pure helpers for the weekly AI-spend email and the low-balance alert (no network, no database). */
@@ -114,7 +115,7 @@ export function fmtUsd(n: number): string {
 }
 
 const FEATURE_LABEL: Record<string, { name: string; unit: string }> = {
-  agent: { name: "שיחות עם הסוכן", unit: "קריאות למודל" },
+  agent: { name: `שיחות עם ${AGENT_NAME}`, unit: "קריאות למודל" },
   transcribe: { name: "תמלול הקלטות (מיקרופון)", unit: "הקלטות" },
   botti: { name: "הודעות שבאו מבוטי", unit: "קריאות למודל" },
 };

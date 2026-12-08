@@ -95,7 +95,7 @@ describe("usage report helpers", () => {
     expect(subject).toContain("$38.42");
     expect(body).toContain("נשאר: $38.42 מתוך $50.00 (77%)");
     expect(body).toContain("הוצאת עד היום, בסך הכל: $11.58");
-    expect(body).toContain("- שיחות עם הסוכן: $0.310 (45 קריאות למודל)");
+    expect(body).toContain("- שיחות עם עוזרי: $0.310 (45 קריאות למודל)");
     expect(body).toContain("- תמלול הקלטות (מיקרופון): $0.080 (120 הקלטות)");
     expect(body).toContain("- openai/gpt-6-luna: $0.310");
     expect(body).toContain("בשבוע שלפניו: $0.300");

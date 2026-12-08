@@ -1,6 +1,7 @@
 import { setPendingState } from "@/lib/agent/inbox-server";
 import { loadPriorityOrder, loadScopeSpaces } from "@/lib/agent/server-tasks";
 import { perform, type Payload } from "@/lib/agent/tools";
+import { AGENT_NAME } from "@/lib/agentName";
 import { query } from "@/lib/db";
 import { checkPin, clientIp, rateLimit } from "@/lib/guard";
 
@@ -42,7 +43,7 @@ export async function POST(req: Request) {
   if (Date.now() - Number(row.created_at) > ttl) {
     await query("DELETE FROM agent_pending WHERE id = $1", [body.id]);
     await note("expired");
-    return Response.json({ error: stored.ttlMs ? "פג תוקף האישור. בקש מבוטי שוב." : "פג תוקף האישור (מעל 30 דקות). בקש שוב מהסוכן." }, { status: 410 });
+    return Response.json({ error: stored.ttlMs ? "פג תוקף האישור. בקש מבוטי שוב." : `פג תוקף האישור (מעל 30 דקות). בקש שוב מ${AGENT_NAME}.` }, { status: 410 });
   }
 
   if (stored.requiresPin) {

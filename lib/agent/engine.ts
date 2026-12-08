@@ -1,3 +1,4 @@
+import { AGENT_NAME } from "../agentName";
 import { DAY_LONG, weekday } from "../dates";
 import { trackUsage } from "../usage-server";
 import { priorityLegend, runTool, toolDefs, type AgentCtx, type PendingInfo } from "./tools";
@@ -46,7 +47,7 @@ function grokBlock(ctx: AgentCtx): string {
 
 function systemPrompt(ctx: AgentCtx, tz: string): string {
   const spaces = ctx.spaces.map((s) => `- ${s.name} (id: ${s.id})`).join("\n");
-  return `אתה הסוכן של "המשימות שלי", מערכת משימות אישית. אתה עונה תמיד בעברית, קצר וענייני: משפט עד שלושה, בלי קישוטים ובלי הקדמות.
+  return `אתה ${AGENT_NAME}, הסוכן של "המשימות שלי", מערכת משימות אישית. אתה עונה תמיד בעברית, קצר וענייני: משפט עד שלושה, בלי קישוטים ובלי הקדמות.
 
 היום: יום ${DAY_LONG[weekday(ctx.today)]}, ${ctx.today}. אזור זמן: ${tz}.
 

@@ -25,6 +25,8 @@ import { activeSpaces, syncNow, useAppState } from "@/lib/store";
 import { VoiceButton } from "./VoiceButton";
 import { PendingCardView, decideCard, readPin, savePin, type PendingCard } from "./pending";
 import { cn, useUI } from "./ui";
+import { AgentLogo } from "./AgentLogo";
+import { AGENT_NAME } from "@/lib/agentName";
 
 type Msg = ChatMessage;
 
@@ -469,7 +471,7 @@ export function AgentChat({ open, onClose }: { open: boolean; onClose: () => voi
     const clean = text.trim();
     if (!clean || busy) return;
     if (!navigator.onLine) {
-      toast("הסוכן עובד רק עם חיבור לאינטרנט.");
+      toast(`${AGENT_NAME} עובד רק עם חיבור לאינטרנט.`);
       return;
     }
     const history = messages.filter((m) => m.kind !== "error").map((m) => ({ role: m.role, content: m.text }));
@@ -567,7 +569,7 @@ export function AgentChat({ open, onClose }: { open: boolean; onClose: () => voi
 
   return (
     <section
-      aria-label="הסוכן"
+      aria-label={AGENT_NAME}
       className={cn(
         "fixed inset-0 z-50 flex-col bg-white md:inset-y-0 md:left-0 md:right-auto md:w-[420px] md:border-r md:border-slate-200 md:shadow-2xl",
         open ? "fx-agent-in flex" : "hidden",
@@ -577,8 +579,8 @@ export function AgentChat({ open, onClose }: { open: boolean; onClose: () => voi
       <header className="border-b border-slate-200 pt-[env(safe-area-inset-top)]">
         <div className="flex items-center justify-between gap-2 px-4 py-2.5">
           <div className="flex items-center gap-2 font-bold text-slate-900">
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-indigo-600 to-violet-600 text-white">✨</span>
-            הסוכן
+            <AgentLogo size={32} />
+            {AGENT_NAME}
           </div>
           <div className="flex items-center gap-1.5">
             <button
@@ -676,14 +678,14 @@ export function AgentChat({ open, onClose }: { open: boolean; onClose: () => voi
                 כל המרחבים
               </button>
             </div>
-            <p className="mt-2 text-xs text-slate-500">הסוכן רואה ומשנה רק משימות במרחבים שמסומנים כאן. כל שיחה חדשה מתחילה עם כל המרחבים.</p>
+            <p className="mt-2 text-xs text-slate-500">{AGENT_NAME} רואה ומשנה רק משימות במרחבים שמסומנים כאן. כל שיחה חדשה מתחילה עם כל המרחבים.</p>
           </div>
         )}
 
         {connPanel && (
           <div className="space-y-2 border-t border-slate-100 bg-slate-50 px-4 py-3 text-sm">
             <div className="flex justify-between">
-              <span>סוכן (AI)</span>
+              <span>{AGENT_NAME} (AI)</span>
               {connLine(status ? status.agent : null, "מוכן", "חסר מפתח בשרת")}
             </div>
             <div className="flex justify-between">
@@ -746,8 +748,8 @@ export function AgentChat({ open, onClose }: { open: boolean; onClose: () => voi
           <>
             {messages.length === 0 && (
               <div className="space-y-3 pt-4 text-center">
-                <div className="fx-bob text-4xl" aria-hidden>
-                  ✨
+                <div className="fx-bob flex justify-center" aria-hidden>
+                  <AgentLogo size={64} />
                 </div>
                 <p className="text-slate-600">אפשר לבקש ממני לקרוא, להוסיף, לעדכן ולמחוק משימות. גם בקול 🎤</p>
                 <div className="flex flex-wrap justify-center gap-2">
@@ -859,7 +861,7 @@ export function AgentChat({ open, onClose }: { open: boolean; onClose: () => voi
 
       {showNow && (
         <footer className="border-t border-slate-200 bg-white px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
-          {!online && <p className="pb-1.5 text-center text-xs text-amber-700">אין חיבור. הסוכן עובד רק כשיש אינטרנט, שאר האפליקציה ממשיכה לעבוד.</p>}
+          {!online && <p className="pb-1.5 text-center text-xs text-amber-700">אין חיבור. {AGENT_NAME} עובד רק כשיש אינטרנט, שאר האפליקציה ממשיכה לעבוד.</p>}
           <form
             className="flex items-end gap-2"
             onSubmit={(e) => {
@@ -872,7 +874,7 @@ export function AgentChat({ open, onClose }: { open: boolean; onClose: () => voi
                 setInput((cur) => (cur ? `${cur} ${t}` : t));
                 inputRef.current?.focus();
               }}
-              label="הקלטה לסוכן"
+              label={`הקלטה ל${AGENT_NAME}`}
               className="h-11 w-11 shrink-0"
             />
             <textarea

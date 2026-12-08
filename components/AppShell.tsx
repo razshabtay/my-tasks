@@ -16,6 +16,8 @@ import { SpaceSheet } from "./SpaceSheet";
 import { SpaceView } from "./SpaceView";
 import { SyncBadge } from "./SyncBadge";
 import { TaskSheet } from "./TaskSheet";
+import { AgentLogo } from "./AgentLogo";
+import { AGENT_NAME } from "@/lib/agentName";
 import { UIContext, cn, type EditorTarget, type ToastItem, type UIApi } from "./ui";
 
 const PIN_KEY = "sidebar-pinned";
@@ -243,11 +245,11 @@ export function AppShell() {
         <button
           type="button"
           onClick={() => setAgentOpen(true)}
-          aria-label="דבר עם הסוכן"
+          aria-label={`דבר עם ${AGENT_NAME}`}
           className="fx-fab fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-40 flex h-14 items-center gap-2 rounded-full bg-gradient-to-br from-indigo-600 to-violet-600 px-5 text-white shadow-xl"
         >
-          <span className="text-xl">✨</span>
-          <span className="text-sm font-semibold">סוכן</span>
+          <AgentLogo size={30} />
+          <span className="text-sm font-semibold">{AGENT_NAME}</span>
         </button>
       )}
       <AgentChat open={agentOpen} onClose={() => setAgentOpen(false)} />

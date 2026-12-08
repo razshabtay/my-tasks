@@ -433,6 +433,17 @@ button.flex-1:not(:disabled):not(.no-press):active {
   animation: fx-dot-pulse 1.6s ease-in-out infinite;
 }
 
+/* the agent's eyes blink now and then */
+@keyframes fx-blink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  96% { transform: scaleY(0.1); }
+}
+.fx-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fx-blink 5s ease-in-out infinite;
+}
+
 /* last of all, so it wins: when the device asks for reduced motion, nothing here moves */
 @media (prefers-reduced-motion: reduce) {
   [class*="fx-"],
