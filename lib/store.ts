@@ -120,7 +120,7 @@ export function initStore(): Promise<void> {
 }
 
 async function doInit() {
-  const [spaces, tasks, attachments, notes, settings, outbox, cursor, firstDone, last] = await Promise.all([
+  const [spaces, tasks, attachments, notes, settings, outbox, cursor, firstDone, last, notesPull] = await Promise.all([
     idbGetAll<Space>("spaces"),
     idbGetAll<Task>("tasks"),
     idbGetAll<Attachment>("attachments"),
@@ -130,9 +130,13 @@ async function doInit() {
     idbGet<{ key: string; value: number }>("meta", "cursor"),
     idbGet<{ key: string; value: boolean }>("meta", "firstSyncDone"),
     idbGet<{ key: string; value: number }>("meta", "lastSync"),
+    idbGet<{ key: string; value: boolean }>("meta", "notesPull"),
   ]);
   outbox.forEach((o) => outboxKeys.add(o.key));
-  syncCursor = cursor?.value ?? 0;
+  // A device that last synced with a version that did not know notes moved its cursor past the notes other devices made meanwhile
+  // (the server counts them in the cursor), so they would never reach it. The first pull of this version starts again from the beginning;
+  // merging is by `updated_at`, so nothing local is overwritten.
+  syncCursor = notesPull?.value === true ? (cursor?.value ?? 0) : 0;
   setState({
     ready: true,
     spaces,
@@ -261,6 +265,7 @@ async function runSync(): Promise<boolean> {
       await idbPutMany("meta", [
         { key: "cursor", value: syncCursor },
         { key: "firstSyncDone", value: true },
+        { key: "notesPull", value: true },
         { key: "lastSync", value: now() },
       ]);
       setSync({ pending: outboxKeys.size, lastSync: now(), firstSyncDone: true });
