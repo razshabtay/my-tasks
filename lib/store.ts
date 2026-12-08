@@ -14,6 +14,7 @@ import {
 } from "./priority";
 import { advanceRecurring } from "./recurrence";
 import { legacyNotes } from "./notes";
+import { rolloverUpdates } from "./rollover";
 import type { Attachment, Note, Priority, Repeat, Setting, Space, Status, Subtask, SyncPayload, Task } from "./types";
 
 /* ------------------------------------------------------------------ state */
@@ -167,6 +168,7 @@ async function doInit() {
 /* --------------------------------------------------------------------- sync */
 
 let syncCursor = 0;
+let pulledThisRun = false; // a pull finished in this session, so what other devices did meanwhile is known here
 let again = false;
 let currentRun: Promise<boolean> | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -603,6 +605,22 @@ export async function getLocalBlob(id: string): Promise<Blob | null> {
   return row?.blob ?? null;
 }
 
+/**
+ * Open tasks whose day has passed move to today (see `rolloverUpdates`). Only after a pull in this session: until then another device may
+ * already have ticked a task off, and moving the stale copy would undo that. Returns the tasks as they were, for "undo".
+ */
+export function rollOverdue(today: string): Task[] {
+  if (!state.ready || !pulledThisRun) return [];
+  const before: Task[] = [];
+  for (const u of rolloverUpdates(state.tasks, today)) {
+    const prev = state.tasks.find((t) => t.id === u.id);
+    if (!prev) continue;
+    before.push(prev);
+    updateTask(u.id, { due_date: u.due_date, ...(u.repeat ? { repeat: u.repeat } : {}) });
+  }
+  return before;
+}
+
 /* ------------------------------------------------------------------- notes */
 
 export function createNote(spaceId: string, text = ""): Note {
@@ -638,7 +656,6 @@ export function notesOf(spaceId: string, s: AppState = state): Note[] {
 }
 
 let legacyDone = false;
-let pulledThisRun = false; // a pull finished in this session, so the notes other devices made are known here
 /**
  * Once per run, after the first pull of the session (so the notes other devices already carried over are known): each space's old single note, and the
  * dashboard's, become the first note of that space. The old texts are left where they are (nothing is erased); see `legacyNotes`.

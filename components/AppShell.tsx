@@ -5,7 +5,7 @@ import { parseHash, useHash, useToday } from "@/lib/hooks";
 import { useInboxToasts } from "@/lib/inbox-client";
 import { reduceMotion } from "@/lib/motion";
 import { recolorUpdates } from "@/lib/spaces";
-import { initStore, migrateLegacyNotes, syncNow, updateSpace, useAppState } from "@/lib/store";
+import { initStore, migrateLegacyNotes, rollOverdue, syncNow, updateSpace, useAppState } from "@/lib/store";
 import { processVoiceQueue } from "@/lib/voice";
 import { AgentChat } from "./AgentChat";
 import { Dashboard } from "./Dashboard";
@@ -134,6 +134,14 @@ export function AppShell() {
   useEffect(() => {
     if (app.ready && app.sync.lastSync) migrateLegacyNotes(); // `lastSync` changes when a pull finishes
   }, [app.ready, app.sync.lastSync]);
+
+  // A task that was not done on its day moves to today, on every device (after the first pull of the session, and again when the day turns)
+  useEffect(() => {
+    if (!app.ready || !app.sync.lastSync) return;
+    const before = rollOverdue(today);
+    if (!before.length) return;
+    toast(before.length === 1 ? "משימה שלא בוצעה הועברה להיום" : `${before.length} משימות שלא בוצעו הועברו להיום`);
+  }, [app.ready, app.sync.lastSync, today, toast]);
 
   // Botti wrote something while the app is open
   useInboxToasts(app.ready, (count, last) => {
