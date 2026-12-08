@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { buildColumns } from "@/lib/boardColumns";
+import { buildColumns, buildMonthColumns } from "@/lib/boardColumns";
 import { applyFilters, countActive, type TaskFilters } from "@/lib/filters";
 import { activeSpaces, getSetting, setSetting, useAppState, usePriorities } from "@/lib/store";
 import { CountUp } from "./CountUp";
@@ -15,7 +15,7 @@ import { cn, useUI } from "./ui";
 const SETTING = "dashboardSpaces";
 const DAYS_SETTING = "dashboardDays";
 const NOTE_SETTING = "dashboardNote";
-const DAY_OPTIONS = [5, 7, 10] as const; // the order of the buttons; 7 stays the default
+const DAY_OPTIONS = [5, 7, 10, "later"] as const; // the order of the buttons; 7 stays the default; "later" = the months board
 
 type View = "board" | "all" | "note";
 
@@ -28,8 +28,10 @@ export function Dashboard() {
   const [startKey, setStartKey] = useState(0); // bumped by the "היום" button: the days board glides back to today
   const [filters, setFilters] = useStoredFilters("filters:dashboard");
   const saved = getSetting<string[] | null>(SETTING, null);
-  const savedDays = getSetting<number>(DAYS_SETTING, 7);
-  const days = (DAY_OPTIONS as readonly number[]).includes(savedDays) ? savedDays : 7;
+  const savedDays = getSetting<number | "later">(DAYS_SETTING, 7);
+  const range: (typeof DAY_OPTIONS)[number] = (DAY_OPTIONS as readonly unknown[]).includes(savedDays) ? (savedDays as (typeof DAY_OPTIONS)[number]) : 7;
+  const later = range === "later";
+  const days = later ? 10 : range;
   // null = never chosen = everything
   const selected = useMemo(
     () => new Set((saved ?? spaces.map((s) => s.id)).filter((id) => spaces.some((s) => s.id === id))),
@@ -49,7 +51,10 @@ export function Dashboard() {
   const filtering = countActive(filters) > 0;
   const dueToday = open.filter((t) => t.due_date === today).length;
 
-  const columns = useMemo(() => buildColumns(open, today, days, order, showDone), [open, today, days, order, showDone]);
+  const columns = useMemo(
+    () => (later ? buildMonthColumns(open, today, order, showDone) : buildColumns(open, today, days, order, showDone)),
+    [open, today, days, later, order, showDone],
+  );
 
   const firstSpace = [...selected][0];
 
@@ -135,26 +140,26 @@ export function Dashboard() {
       ) : (
         <>
           <div className="mb-3 flex items-center gap-3">
-            <h2 className="text-sm font-semibold text-slate-700">הימים הקרובים</h2>
+            <h2 className="text-sm font-semibold text-slate-700">{later ? "בהמשך" : "הימים הקרובים"}</h2>
             <div
-              className="relative grid grid-cols-3 overflow-hidden rounded-lg border border-slate-200 bg-white p-0.5 text-xs"
+              className="relative grid grid-cols-4 overflow-hidden rounded-lg border border-slate-200 bg-white p-0.5 text-xs"
               role="group"
               aria-label="כמה ימים להציג"
             >
-              <SlidingPill index={DAY_OPTIONS.findIndex((n) => n === days)} count={DAY_OPTIONS.length} pad={0.125} className="rounded-md bg-slate-900" />
+              <SlidingPill index={DAY_OPTIONS.findIndex((n) => n === range)} count={DAY_OPTIONS.length} pad={0.125} className="rounded-md bg-slate-900" />
               {DAY_OPTIONS.map((n) => (
                 <button
                   key={n}
                   type="button"
                   onClick={() => setSetting(DAYS_SETTING, n)}
-                  aria-pressed={days === n}
-                  className={cn("relative rounded-md px-3 py-1 font-medium", days === n ? "text-white" : "text-slate-500")}
+                  aria-pressed={range === n}
+                  className={cn("relative whitespace-nowrap rounded-md px-3 py-1 font-medium", range === n ? "text-white" : "text-slate-500")}
                 >
-                  {n} ימים
+                  {n === "later" ? "מאוחר יותר" : `${n} ימים`}
                 </button>
               ))}
             </div>
-            <span className="hidden text-xs text-slate-400 sm:inline">אפשר לגרור משימה ליום אחר</span>
+            {!later && <span className="hidden text-xs text-slate-400 sm:inline">אפשר לגרור משימה ליום אחר</span>}
           </div>
           <DayBoard columns={columns} firstSpace={firstSpace} startKey={startKey} />
         </>

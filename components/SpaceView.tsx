@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { buildColumns } from "@/lib/boardColumns";
+import { buildColumns, buildMonthColumns } from "@/lib/boardColumns";
 import { applyFilters, countActive } from "@/lib/filters";
 import { tasksOf, updateSpace, useAppState, usePriorities } from "@/lib/store";
 import { DayBoard } from "./DayBoard";
@@ -11,13 +11,16 @@ import { SlidingPill } from "./SlidingPill";
 import { TaskList } from "./TaskList";
 import { cn, useUI } from "./ui";
 
-type Tab = "7" | "10" | "all" | "note";
+type Tab = "5" | "7" | "10" | "later" | "all" | "note";
 
-// the order is the order of the tabs: 7 days first (the default), then 10, then everything, then the note
-const TABS: { key: Tab; label: string }[] = [
+// the order is the order of the tabs: 5 days, then 7 (the default), then 10, then the months board, then everything, then the note
+// `short` is the label on a phone, where six tabs share one row
+const TABS: { key: Tab; label: string; short?: string }[] = [
+  { key: "5", label: "5 ימים" },
   { key: "7", label: "7 ימים" },
   { key: "10", label: "10 ימים" },
-  { key: "all", label: "כל המשימות" },
+  { key: "later", label: "מאוחר יותר", short: "מאוחר" },
+  { key: "all", label: "כל המשימות", short: "הכול" },
   { key: "note", label: "פתק" },
 ];
 
@@ -37,7 +40,12 @@ export function SpaceView({ spaceId }: { spaceId: string }) {
     [tasks, filters, today, photoTaskIds],
   );
   const columns = useMemo(
-    () => (tab === "7" || tab === "10" ? buildColumns(filtered, today, Number(tab), order, filters.show === "done") : []),
+    () =>
+      tab === "5" || tab === "7" || tab === "10"
+        ? buildColumns(filtered, today, Number(tab), order, filters.show === "done")
+        : tab === "later"
+          ? buildMonthColumns(filtered, today, order, filters.show === "done")
+          : [],
     [filtered, tab, today, order, filters.show],
   );
 
@@ -80,9 +88,16 @@ export function SpaceView({ spaceId }: { spaceId: string }) {
             role="tab"
             aria-selected={tab === t.key}
             onClick={() => setTab(t.key)}
-            className={cn("relative flex-1 rounded-lg px-2 py-2 text-sm font-medium", tab === t.key ? "text-slate-900" : "text-slate-600")}
+            className={cn("relative flex-1 whitespace-nowrap rounded-lg px-1 py-2 text-[0.8125rem] font-medium sm:px-2 sm:text-sm", tab === t.key ? "text-slate-900" : "text-slate-600")}
           >
-            {t.label}
+            {t.short ? (
+              <>
+                <span className="sm:hidden">{t.short}</span>
+                <span className="hidden sm:inline">{t.label}</span>
+              </>
+            ) : (
+              t.label
+            )}
           </button>
         ))}
       </div>
