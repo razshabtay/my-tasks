@@ -61,3 +61,15 @@ describe("legacyNotes (the old single notes become the first note)", () => {
     expect(legacyNotes([], "  ", new Set())).toEqual([]);
   });
 });
+
+import { noteColorIndex } from "./notes";
+describe("noteColorIndex", () => {
+  it("is stable and within 0-5", () => {
+    for (const id of ["a", "note-dashboard", "9f2c-1", ""]) {
+      const c = noteColorIndex(id);
+      expect(c).toBe(noteColorIndex(id));
+      expect(c).toBeGreaterThanOrEqual(0);
+      expect(c).toBeLessThanOrEqual(5);
+    }
+  });
+});

@@ -45,3 +45,10 @@ export function legacyNotes(
       : [];
   return [...spaces.filter((s) => !s.deleted).flatMap((s) => make(s.id, s.note)), ...make(DASHBOARD_NOTES, dashboardText)];
 }
+
+/** A stable color slot (0-5) for a note, from its id, so a note keeps its color on every device. */
+export function noteColorIndex(id: string): number {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+  return h % 6;
+}

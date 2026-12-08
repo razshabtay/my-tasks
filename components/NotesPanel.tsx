@@ -2,10 +2,21 @@
 
 import { useEffect, useRef, useState } from "react";
 import { toDateStr, formatShort } from "@/lib/dates";
-import { notePreview, noteTitle } from "@/lib/notes";
+import { noteColorIndex, notePreview, noteTitle } from "@/lib/notes";
 import { createNote, deleteNote, getState, notesOf, updateNote, useAppState } from "@/lib/store";
 import { NoteEditor } from "./NoteEditor";
 import { cn, useUI } from "./ui";
+
+/** Soft colors for notes (full class names so Tailwind keeps them): list card, selected card, dot, writing area. */
+const NOTE_COLORS = [
+  { card: "bg-amber-50 border-amber-200", on: "border-amber-500 bg-amber-100", dot: "bg-amber-400", pad: "bg-amber-50 border-amber-300 focus:border-amber-500" },
+  { card: "bg-rose-50 border-rose-200", on: "border-rose-500 bg-rose-100", dot: "bg-rose-400", pad: "bg-rose-50 border-rose-300 focus:border-rose-500" },
+  { card: "bg-sky-50 border-sky-200", on: "border-sky-500 bg-sky-100", dot: "bg-sky-400", pad: "bg-sky-50 border-sky-300 focus:border-sky-500" },
+  { card: "bg-emerald-50 border-emerald-200", on: "border-emerald-500 bg-emerald-100", dot: "bg-emerald-400", pad: "bg-emerald-50 border-emerald-300 focus:border-emerald-500" },
+  { card: "bg-violet-50 border-violet-200", on: "border-violet-500 bg-violet-100", dot: "bg-violet-400", pad: "bg-violet-50 border-violet-300 focus:border-violet-500" },
+  { card: "bg-orange-50 border-orange-200", on: "border-orange-500 bg-orange-100", dot: "bg-orange-400", pad: "bg-orange-50 border-orange-300 focus:border-orange-500" },
+] as const;
+const colorOf = (id: string) => NOTE_COLORS[noteColorIndex(id)];
 
 /** An edit date for the list ("" for a note carried over from the old single note, which has no real date). */
 function when(ms: number, today: string): string {
@@ -59,29 +70,32 @@ export function NotesPanel({ spaceId }: { spaceId: string }) {
         <button
           type="button"
           onClick={add}
-          className="mb-3 w-full rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm"
+          className="mb-3 w-full rounded-xl fx-note-btn bg-gradient-to-l from-violet-600 via-rose-500 to-amber-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm"
         >
           + פתק חדש
         </button>
         {notes.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">
+          <div className="rounded-xl border border-dashed border-violet-300 bg-violet-50 p-6 text-center text-sm text-violet-700">
             אין פתקים עדיין. לחץ על ״פתק חדש״ כדי להתחיל.
           </div>
         ) : (
           <ul className="space-y-1.5">
-            {notes.map((n) => (
-              <li key={n.id}>
+            {notes.map((n, i) => (
+              <li key={n.id} className="fx-card-in" style={{ animationDelay: `${Math.min(i, 8) * 45}ms` }}>
                 <button
                   type="button"
                   onClick={() => show(n.id)}
                   aria-current={n.id === openId}
                   className={cn(
                     "block w-full rounded-xl border px-3 py-2.5 text-start transition",
-                    n.id === openId ? "border-slate-900 bg-slate-50" : "border-slate-200 bg-white hover:border-slate-300",
+                    n.id === openId ? colorOf(n.id).on : cn(colorOf(n.id).card, "hover:brightness-95"),
                   )}
                 >
-                  <div className="truncate text-sm font-semibold text-slate-900">{noteTitle(n.text)}</div>
-                  <div className="mt-0.5 flex gap-2 text-xs text-slate-500">
+                  <div className="flex items-center gap-2">
+                    <span className={cn("h-2.5 w-2.5 shrink-0 rounded-full", colorOf(n.id).dot, n.id === openId && "fx-dot-pulse")} />
+                    <span className="truncate text-sm font-semibold text-slate-900">{noteTitle(n.text)}</span>
+                  </div>
+                  <div className="mt-0.5 flex gap-2 ps-[1.125rem] text-xs text-slate-600">
                     {when(n.updated_at, today) && <span className="shrink-0">{when(n.updated_at, today)}</span>}
                     <span className="truncate">{notePreview(n.text)}</span>
                   </div>
@@ -94,7 +108,7 @@ export function NotesPanel({ spaceId }: { spaceId: string }) {
 
       <section className={cn("min-w-0 flex-1", !open && "hidden md:block")}>
         {open ? (
-          <>
+          <div key={open.id} className="fx-pad-in">
             <div className="mb-2 flex max-w-3xl items-center gap-2">
               <button
                 type="button"
@@ -135,10 +149,10 @@ export function NotesPanel({ spaceId }: { spaceId: string }) {
                 )}
               </div>
             </div>
-            <NoteEditor key={open.id} initial={open.text} onSave={(text) => updateNote(open.id, text)} />
-          </>
+            <NoteEditor key={open.id} tint={colorOf(open.id).pad} initial={open.text} onSave={(text) => updateNote(open.id, text)} />
+          </div>
         ) : (
-          <div className="hidden rounded-xl border border-dashed border-slate-300 p-10 text-center text-slate-400 md:block">
+          <div className="hidden rounded-xl border border-dashed border-violet-300 bg-violet-50 p-10 text-center text-violet-400 md:block">
             בחר פתק מהרשימה, או צור פתק חדש.
           </div>
         )}

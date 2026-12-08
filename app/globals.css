@@ -409,6 +409,30 @@ button.flex-1:not(:disabled):not(.no-press):active {
   animation: fx-bob 2.4s ease-in-out infinite;
 }
 
+/* notes: the new-note button's colors drift slowly, the open note's pad fades in, a dot pulses on the selected card */
+@keyframes fx-hue-drift {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+.fx-note-btn {
+  background-size: 200% 100%;
+  animation: fx-hue-drift 6s ease-in-out infinite;
+}
+@keyframes fx-pad-in {
+  from { opacity: 0; translate: 0 10px; scale: 0.985; }
+  to { opacity: 1; translate: 0 0; scale: 1; }
+}
+.fx-pad-in {
+  animation: fx-pad-in 320ms var(--ease-soft) backwards;
+}
+@keyframes fx-dot-pulse {
+  0%, 100% { scale: 1; }
+  50% { scale: 1.5; }
+}
+.fx-dot-pulse {
+  animation: fx-dot-pulse 1.6s ease-in-out infinite;
+}
+
 /* last of all, so it wins: when the device asks for reduced motion, nothing here moves */
 @media (prefers-reduced-motion: reduce) {
   [class*="fx-"],
