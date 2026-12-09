@@ -4,20 +4,11 @@ import { DndContext, MouseSensor, TouchSensor, closestCenter, useSensor, useSens
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useEffect, useRef, useState } from "react";
-import { noteColors, notePreview, noteTitle } from "@/lib/notes";
+import { noteColors, notePreview, noteTheme, noteTitle } from "@/lib/notes";
 import { createNote, deleteNote, getState, notesOf, reorderNotes, updateNote, useAppState } from "@/lib/store";
 import { NoteEditor } from "./NoteEditor";
 import { cn } from "./ui";
 
-/** Soft colors for notes (full class names so Tailwind keeps them): list card, selected card, dot, writing area. */
-const NOTE_COLORS = [
-  { card: "bg-amber-50 border-amber-200", on: "border-amber-500 bg-amber-100", dot: "bg-amber-400", pad: "bg-amber-50 border-amber-300 focus:border-amber-500" },
-  { card: "bg-rose-50 border-rose-200", on: "border-rose-500 bg-rose-100", dot: "bg-rose-400", pad: "bg-rose-50 border-rose-300 focus:border-rose-500" },
-  { card: "bg-sky-50 border-sky-200", on: "border-sky-500 bg-sky-100", dot: "bg-sky-400", pad: "bg-sky-50 border-sky-300 focus:border-sky-500" },
-  { card: "bg-emerald-50 border-emerald-200", on: "border-emerald-500 bg-emerald-100", dot: "bg-emerald-400", pad: "bg-emerald-50 border-emerald-300 focus:border-emerald-500" },
-  { card: "bg-violet-50 border-violet-200", on: "border-violet-500 bg-violet-100", dot: "bg-violet-400", pad: "bg-violet-50 border-violet-300 focus:border-violet-500" },
-  { card: "bg-orange-50 border-orange-200", on: "border-orange-500 bg-orange-100", dot: "bg-orange-400", pad: "bg-orange-50 border-orange-300 focus:border-orange-500" },
-] as const;
 const lockX: Modifier = ({ transform }) => ({ ...transform, x: 0 });
 
 /**
@@ -28,7 +19,7 @@ export function NotesPanel({ spaceId }: { spaceId: string }) {
   const app = useAppState();
   const notes = notesOf(spaceId, app);
   const colors = noteColors(notes);
-  const colorOf = (id: string) => NOTE_COLORS[colors.get(id) ?? 0];
+  const themeOf = (id: string) => noteTheme(colors.get(id) ?? 0);
   // on a wide screen the newest note is open to begin with; on a phone you start from the list
   const [openId, setOpenId] = useState<string | null>(() =>
     typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches ? (notesOf(spaceId)[0]?.id ?? null) : null,
@@ -98,13 +89,14 @@ export function NotesPanel({ spaceId }: { spaceId: string }) {
                       type="button"
                       onClick={() => show(n.id)}
                       aria-current={n.id === openId}
+                      style={themeOf(n.id)}
                       className={cn(
                         "block w-full select-none rounded-xl border px-3 py-2.5 text-start transition [-webkit-touch-callout:none]",
-                        n.id === openId ? colorOf(n.id).on : cn(colorOf(n.id).card, "hover:brightness-95"),
+                        n.id === openId ? "border-[var(--n-on-bd)] bg-[var(--n-on-bg)]" : "border-[var(--n-bd)] bg-[var(--n-bg)] hover:brightness-95",
                       )}
                     >
                       <div className="flex items-center gap-2">
-                        <span className={cn("h-2.5 w-2.5 shrink-0 rounded-full", colorOf(n.id).dot, n.id === openId && "fx-dot-pulse")} />
+                        <span className={cn("h-2.5 w-2.5 shrink-0 rounded-full", "bg-[var(--n-dot)]", n.id === openId && "fx-dot-pulse")} />
                         <span className="truncate text-sm font-semibold text-slate-900">{noteTitle(n.text)}</span>
                       </div>
                       <div className="mt-0.5 flex gap-2 ps-[1.125rem] text-xs text-slate-600">
@@ -162,7 +154,7 @@ export function NotesPanel({ spaceId }: { spaceId: string }) {
                 )}
               </div>
             </div>
-            <NoteEditor key={open.id} tint={colorOf(open.id).pad} initial={open.text} onSave={(text) => updateNote(open.id, text)} />
+            <NoteEditor key={open.id} tint="border-[var(--n-on-bd)] bg-[var(--n-bg)]" tintStyle={themeOf(open.id)} initial={open.text} onSave={(text) => updateNote(open.id, text)} />
           </div>
         ) : (
           <div className="hidden rounded-xl border border-dashed border-violet-300 bg-violet-50 p-10 text-center text-violet-400 md:block">

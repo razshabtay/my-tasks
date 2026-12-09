@@ -56,27 +56,53 @@ export function legacyNotes(
   return [...spaces.filter((s) => !s.deleted).flatMap((s) => make(s.id, s.note)), ...make(DASHBOARD_NOTES, dashboardText)];
 }
 
-/** A stable color slot (0-5) for a note, from its id, so a note keeps its color on every device. */
+/** How many soft colors there are, and how many notes in a row are guaranteed to all have different ones. */
+export const NOTE_COLOR_COUNT = 24;
+export const NOTE_COLOR_WINDOW = 20;
+
+/** A stable color slot (0 to NOTE_COLOR_COUNT-1) for a note, from its id: the color it prefers on every device. */
 export function noteColorIndex(id: string): number {
   let h = 0;
   for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
-  return h % 6;
+  return h % NOTE_COLOR_COUNT;
 }
 
+/** Slots are evenly spaced hues, so two slots next to each other on the wheel look alike. */
+const alike = (a: number, b: number) => {
+  const d = Math.abs(a - b) % NOTE_COLOR_COUNT;
+  return Math.min(d, NOTE_COLOR_COUNT - d) <= 1;
+};
+
 /**
- * Colors of the notes in the list, top to bottom: each note's own pseudo-random color (from its id, so it is stable), moved on to
- * another one when it would equal the color of the note above it. Display only: nothing is stored.
+ * Colors of the notes in the list, top to bottom. Each note asks for its own pseudo-random color (from its id); it gets it unless one of
+ * the 19 notes above already has it (so any 20 notes in a row all differ), then it takes the next free one, preferring one that does not
+ * look like the note right above. Past that, colors repeat in a random-looking way. Display only: nothing is stored.
  */
 export function noteColors(notes: ReadonlyArray<Pick<Note, "id">>): Map<string, number> {
   const out = new Map<string, number>();
-  let prev = -1;
-  for (const n of notes) {
-    let c = noteColorIndex(n.id);
-    if (c === prev) c = (c + 1 + (noteColorIndex(`${n.id}~`) % 5)) % 6; // a different one of the other five
+  const recent: number[] = [];
+  notes.forEach((n, i) => {
+    const want = noteColorIndex(n.id);
+    const used = new Set(recent.slice(-(NOTE_COLOR_WINDOW - 1)));
+    const prev = i > 0 ? recent[i - 1] : -1;
+    const order = Array.from({ length: NOTE_COLOR_COUNT }, (_, k) => (want + k) % NOTE_COLOR_COUNT);
+    const c = order.find((x) => !used.has(x) && (prev < 0 || !alike(x, prev))) ?? order.find((x) => !used.has(x)) ?? want;
     out.set(n.id, c);
-    prev = c;
-  }
+    recent.push(c);
+  });
   return out;
+}
+
+/** The look of color slot i as CSS variables: soft pastel (light background, calm border, a stronger border when open, a dot). */
+export function noteTheme(i: number): Record<string, string> {
+  const h = Math.round((i % NOTE_COLOR_COUNT) * (360 / NOTE_COLOR_COUNT));
+  return {
+    "--n-bg": `hsl(${h} 75% 94%)`,
+    "--n-bd": `hsl(${h} 50% 84%)`,
+    "--n-on-bg": `hsl(${h} 70% 89%)`,
+    "--n-on-bd": `hsl(${h} 45% 58%)`,
+    "--n-dot": `hsl(${h} 55% 66%)`,
+  };
 }
 
 export interface NoteMatch {

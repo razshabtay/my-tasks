@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 
 /** Free-form note; saved automatically (and offline) half a second after you stop typing, and when you leave. */
-export function NoteEditor({ initial, onSave, placeholder, tint }: { initial: string; onSave: (text: string) => void; placeholder?: string; tint?: string }) {
+export function NoteEditor({ initial, onSave, placeholder, tint, tintStyle }: { initial: string; onSave: (text: string) => void; placeholder?: string; tint?: string; tintStyle?: CSSProperties }) {
   const [text, setText] = useState(initial);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef(text);
@@ -39,6 +39,7 @@ export function NoteEditor({ initial, onSave, placeholder, tint }: { initial: st
         }}
         placeholder={placeholder ?? "כתיבה חופשית: רעיונות, רשימות, כל מה שבא לך…"}
         dir="rtl"
+        style={tintStyle}
         className={`min-h-[55vh] w-full resize-y rounded-xl border p-4 text-[0.9375rem] leading-relaxed text-slate-900 outline-none ${tint ?? "border-slate-200 bg-white focus:border-slate-400"}`}
       />
       <div className="mt-1 text-xs text-slate-400">נשמר אוטומטית</div>

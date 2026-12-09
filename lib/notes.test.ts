@@ -64,12 +64,12 @@ describe("legacyNotes (the old single notes become the first note)", () => {
 
 import { noteColorIndex } from "./notes";
 describe("noteColorIndex", () => {
-  it("is stable and within 0-5", () => {
+  it("is stable and within the palette", () => {
     for (const id of ["a", "note-dashboard", "9f2c-1", ""]) {
       const c = noteColorIndex(id);
       expect(c).toBe(noteColorIndex(id));
       expect(c).toBeGreaterThanOrEqual(0);
-      expect(c).toBeLessThanOrEqual(5);
+      expect(c).toBeLessThan(24);
     }
   });
 });
@@ -85,12 +85,20 @@ describe("sortNotes by hand", () => {
 
 import { noteColors, searchNotes } from "./notes";
 describe("noteColors", () => {
-  it("never gives two neighbours the same color, and is stable", () => {
-    const list = Array.from({ length: 300 }, (_, i) => ({ id: `id-${i}-${i * 7}` }));
+  it("any 20 notes in a row all differ, all 24 colors get used, and it is stable", () => {
+    const list = Array.from({ length: 400 }, (_, i) => ({ id: `id-${i}-${i * 7}` }));
     const m = noteColors(list);
-    for (let i = 1; i < list.length; i++) expect(m.get(list[i].id)).not.toBe(m.get(list[i - 1].id));
+    for (let i = 0; i + 20 <= list.length; i++) expect(new Set(list.slice(i, i + 20).map((x) => m.get(x.id))).size).toBe(20);
     expect(noteColors(list).get("id-5-35")).toBe(m.get("id-5-35"));
-    expect(new Set(m.values()).size).toBe(6);
+    expect(new Set(m.values()).size).toBe(24);
+  });
+  it("does not put a look-alike hue right under the note above", () => {
+    const list = Array.from({ length: 200 }, (_, i) => ({ id: `n${i}` }));
+    const m = noteColors(list);
+    for (let i = 1; i < list.length; i++) {
+      const d = Math.abs(m.get(list[i].id)! - m.get(list[i - 1].id)!);
+      expect(Math.min(d, 24 - d)).toBeGreaterThan(1);
+    }
   });
 });
 describe("searchNotes", () => {
