@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
-import { addDays } from "@/lib/dates";
+import { addDays, formatDue } from "@/lib/dates";
 import { avoidAutoKeyboard } from "@/lib/device";
 import { newTaskDefaults, quickPriorities } from "@/lib/newTask";
 import { followDueChange } from "@/lib/recurrence";
@@ -12,6 +12,7 @@ import {
   deleteAttachment,
   deleteTask,
   restoreTask,
+  toggleComplete,
   updateTask,
   useAppState,
   usePriorities,
@@ -125,15 +126,16 @@ export function TaskSheet({ target }: { target: Target }) {
     if (r && !due) setDue(today);
   }
 
-  function save() {
+  /** Validates and writes the form; false (with a toast) when something is missing. */
+  function commitForm(): boolean {
     const finalTitle = title.trim() || (voiceTitlePending ? PENDING_TITLE : "");
     if (!finalTitle) {
       toast("צריך לתת למשימה כותרת");
-      return;
+      return false;
     }
     if (!spaceId) {
       toast("צריך לבחור מרחב");
-      return;
+      return false;
     }
     const values = {
       space_id: spaceId,
@@ -148,7 +150,21 @@ export function TaskSheet({ target }: { target: Target }) {
     subsDirty.current = false; // saved right here with everything else
     if (existing) updateTask(existing.id, values);
     else createTask(values, draftId);
+    return true;
+  }
+
+  function save() {
+    if (commitForm()) closeEditor();
+  }
+
+  /** Saves what was typed, then marks the task done, the same as ticking it in the list (a repeating one moves on to its next date). */
+  function markDone() {
+    if (!existing || !commitForm()) return;
+    const res = toggleComplete(existing.id, today);
     closeEditor();
+    if (!res) return;
+    if (res.kind === "advanced") toast(`בוצע · הבאה: ${formatDue(res.next, today).text}`, { label: "ביטול", run: () => restoreTask(res.before) });
+    else toast("סומנה כבוצעה", { label: "ביטול", run: () => restoreTask(res.before) });
   }
 
   function togglePriority(id: string) {
@@ -351,6 +367,11 @@ export function TaskSheet({ target }: { target: Target }) {
         <button type="button" onClick={save} className="flex-1 rounded-xl bg-slate-900 py-3 font-semibold text-white">
           {existing ? "שמור" : "הוסף משימה"}
         </button>
+        {existing && !existing.done && !confirmDelete && (
+          <button type="button" onClick={markDone} className="rounded-xl bg-emerald-600 px-4 py-3 font-semibold text-white">
+            ✓ בוצע
+          </button>
+        )}
         {/* always in reach, however far down the sheet is scrolled (the ✕ at the top scrolls away): look at a task and close it, without saving */}
         {!confirmDelete && (
           <button type="button" onClick={cancel} className="rounded-xl border border-slate-300 px-4 py-3 text-slate-700">
