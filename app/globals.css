@@ -445,6 +445,19 @@ button.flex-1:not(:disabled):not(.no-press):active {
 }
 
 /* last of all, so it wins: when the device asks for reduced motion, nothing here moves */
+/* Visual note editor: one div per line, its kind in data-t (see lib/noteMarkdown.ts) */
+.note-ed > div { position: relative; min-height: 1.6em; padding-inline-start: 0; white-space: pre-wrap; overflow-wrap: anywhere; counter-reset: ned-n; }
+.note-ed > div[data-t="h"] { font-size: 1.3rem; font-weight: 700; line-height: 1.4; margin-block: 0.25rem; }
+.note-ed > div[data-t="ul"], .note-ed > div[data-t="ol"], .note-ed > div[data-t="todo"] { padding-inline-start: 1.75rem; }
+.note-ed > div[data-t="ol"] { counter-reset: none; counter-increment: ned-n; }
+.note-ed > div:not([data-t="ol"]) { counter-reset: ned-n; }
+.note-ed > div[data-t="ul"]::before, .note-ed > div[data-t="ol"]::before, .note-ed > div[data-t="todo"]::before { position: absolute; inset-inline-start: 0.25rem; top: 0; color: rgb(71 85 105); user-select: none; }
+.note-ed > div[data-t="ul"]::before { content: "•"; font-weight: 700; }
+.note-ed > div[data-t="ol"]::before { content: counter(ned-n) "."; }
+.note-ed > div[data-t="todo"]::before { content: "☐"; font-size: 1.25em; line-height: 1.3; cursor: pointer; }
+.note-ed > div[data-t="todo"][data-done]::before { content: "☑"; color: rgb(5 150 105); }
+.note-ed > div[data-t="todo"][data-done] { color: rgb(100 116 139); text-decoration: line-through; }
+
 @media (prefers-reduced-motion: reduce) {
   [class*="fx-"],
   .fx-tick path {

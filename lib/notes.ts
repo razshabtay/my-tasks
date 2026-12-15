@@ -1,3 +1,4 @@
+import { markdownToPlain } from "./noteMarkdown";
 import type { Note, Space } from "./types";
 
 /** The `space_id` of the dashboard's own notes (a real space id is never this). */
@@ -6,18 +7,17 @@ export const DASHBOARD_NOTES = "dashboard";
 /** The id the note carried over from a space's (or the dashboard's) old single note gets: the same on every device, so they can never double it. */
 export const legacyNoteId = (scope: string) => `note-${scope}`;
 
-const firstLine = (text: string) => text.split("\n").find((l) => l.trim())?.trim() ?? "";
 
 /** A note's title is its first line. */
 export function noteTitle(text: string): string {
-  const line = firstLine(text);
+  const line = markdownToPlain(text, false).split("\n").find((l) => l.trim())?.trim() ?? "";
   if (!line) return "פתק חדש";
   return line.length > 60 ? `${line.slice(0, 60)}…` : line;
 }
 
-/** The little grey line under the title in the list: what follows the first line. */
+/** The little grey line under the title in the list: what follows the first line (bullets and ticks shown as signs, no Markdown marks). */
 export function notePreview(text: string): string {
-  const lines = text.split("\n");
+  const lines = markdownToPlain(text).split("\n");
   const i = lines.findIndex((l) => l.trim());
   if (i < 0) return "";
   const rest = lines.slice(i + 1).join(" ").replace(/\s+/g, " ").trim();
@@ -121,16 +121,17 @@ export function searchNotes(notes: readonly Note[], query: string, limit = 10): 
   const hits: NoteMatch[] = [];
   for (const n of [...notes].sort((a, b) => b.updated_at - a.updated_at)) {
     if (n.deleted) continue;
-    const lower = n.text.toLowerCase();
+    const plain = markdownToPlain(n.text, false);
+    const lower = plain.toLowerCase();
     if (!words.every((w) => lower.includes(w))) continue;
     const at = lower.indexOf(words[0]);
     const from = Math.max(0, at - 80);
-    const slice = n.text.slice(from, from + 320).replace(/\s+/g, " ").trim();
+    const slice = plain.slice(from, from + 320).replace(/\s+/g, " ").trim();
     hits.push({
       id: n.id,
       space_id: n.space_id,
       title: noteTitle(n.text),
-      excerpt: `${from > 0 ? "…" : ""}${slice}${from + 320 < n.text.length ? "…" : ""}`,
+      excerpt: `${from > 0 ? "…" : ""}${slice}${from + 320 < plain.length ? "…" : ""}`,
       updated_at: n.updated_at,
     });
     if (hits.length >= limit) break;

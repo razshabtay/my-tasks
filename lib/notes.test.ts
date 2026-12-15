@@ -117,3 +117,14 @@ describe("searchNotes", () => {
     expect(m.excerpt.startsWith("…")).toBe(true);
   });
 });
+
+describe("notes with rich text", () => {
+  it("shows no Markdown marks in the title, the preview and the search excerpt", () => {
+    const text = "# **חשוב** מאוד\n- [x] קנה חלב\n1. שלח מייל";
+    expect(noteTitle(text)).toBe("חשוב מאוד");
+    expect(notePreview(text)).toBe("☑ קנה חלב 1. שלח מייל");
+    const hit = searchNotes([{ id: "n", space_id: "s", text, created_at: 1, updated_at: 1, deleted: false }], "חלב")[0];
+    expect(hit.title).toBe("חשוב מאוד");
+    expect(hit.excerpt).not.toMatch(/[*#]|\[x\]/);
+  });
+});
