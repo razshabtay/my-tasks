@@ -71,7 +71,7 @@ export function TaskBotti({ task }: { task: TaskContextInput }) {
     <div className="mb-4 rounded-2xl border border-indigo-200 bg-indigo-50/50">
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center gap-2 px-3 py-2.5 text-start">
         <span>🤖</span>
-        <span className="flex-1 text-sm font-medium text-indigo-900">שאל את בוטי על המשימה</span>
+        <span className="flex-1 text-sm font-medium text-indigo-900">היעזר בבוטי לגבי המשימה</span>
         <span className={cn("text-xs text-indigo-700 transition", open && "rotate-180")}>▾</span>
       </button>
       {open && (
