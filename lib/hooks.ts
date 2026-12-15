@@ -6,7 +6,7 @@ import { todayStr } from "./dates";
 /* ------------------------------------------------------------ hash router */
 // One document only (`/`) so the whole app works offline: navigation lives in the URL hash.
 
-export type Route = { name: "dashboard" } | { name: "space"; id: string };
+export type Route = { name: "dashboard" } | { name: "thoughts" } | { name: "space"; id: string };
 
 function subscribeHash(cb: () => void) {
   window.addEventListener("hashchange", cb);
@@ -14,6 +14,7 @@ function subscribeHash(cb: () => void) {
 }
 
 export function parseHash(hash: string): Route {
+  if (/^#\/thoughts\/?$/.test(hash)) return { name: "thoughts" };
   const m = /^#\/s\/([^/]+)/.exec(hash);
   return m ? { name: "space", id: decodeURIComponent(m[1]) } : { name: "dashboard" };
 }
@@ -27,7 +28,7 @@ export function useHash(): string {
 }
 
 export function go(route: Route) {
-  window.location.hash = route.name === "space" ? `#/s/${encodeURIComponent(route.id)}` : "#/";
+  window.location.hash = route.name === "space" ? `#/s/${encodeURIComponent(route.id)}` : route.name === "thoughts" ? "#/thoughts" : "#/";
 }
 
 /* ------------------------------------------------------------------ today */

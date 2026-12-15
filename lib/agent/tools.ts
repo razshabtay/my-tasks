@@ -408,7 +408,7 @@ async function plan(name: string, args: Record<string, unknown>, ctx: AgentCtx):
           shown: matches.length,
           notes: matches.map((m) => ({
             title: m.title,
-            where: spaceNames.get(m.space_id) ?? "דשבורד",
+            where: spaceNames.get(m.space_id) ?? (m.space_id === "thoughts" ? "הגיגים" : "דשבורד"),
             excerpt: m.excerpt,
             last_edit: new Date(m.updated_at).toISOString().slice(0, 10),
           })),

@@ -4,6 +4,9 @@ import type { Note, Space } from "./types";
 /** The `space_id` of the dashboard's own notes (a real space id is never this). */
 export const DASHBOARD_NOTES = "dashboard";
 
+/** The `space_id` of "הגיגים ומחשבות": a free-writing place made of the same notes, not tied to any space. */
+export const THOUGHTS_NOTES = "thoughts";
+
 /** The id the note carried over from a space's (or the dashboard's) old single note gets: the same on every device, so they can never double it. */
 export const legacyNoteId = (scope: string) => `note-${scope}`;
 

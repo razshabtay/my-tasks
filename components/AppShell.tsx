@@ -15,6 +15,7 @@ import { PrioritySheet } from "./PrioritySheet";
 import { SpaceSheet } from "./SpaceSheet";
 import { SpaceView } from "./SpaceView";
 import { SyncBadge } from "./SyncBadge";
+import { ThoughtsView } from "./ThoughtsView";
 import { TaskSheet } from "./TaskSheet";
 import { AgentLogo } from "./AgentLogo";
 import { AGENT_NAME } from "@/lib/agentName";
@@ -165,7 +166,7 @@ export function AppShell() {
   }
 
   const title =
-    route.name === "space" ? (app.spaces.find((s) => s.id === route.id && !s.deleted)?.name ?? "מרחב") : "דשבורד";
+    route.name === "space" ? (app.spaces.find((s) => s.id === route.id && !s.deleted)?.name ?? "מרחב") : route.name === "thoughts" ? "הגיגים" : "דשבורד";
 
   if (!app.ready) {
     return <div className="flex min-h-dvh items-center justify-center text-slate-400">טוען…</div>;
@@ -238,8 +239,8 @@ export function AppShell() {
 
           <main className="px-4 py-5 pb-32 md:px-8 md:py-8">
             {/* a new page rises into place when you go to another space or back to the dashboard */}
-            <div key={route.name === "space" ? `space:${route.id}` : "dashboard"} className="fx-page-in">
-              {route.name === "space" ? <SpaceView key={route.id} spaceId={route.id} /> : <Dashboard />}
+            <div key={route.name === "space" ? `space:${route.id}` : route.name} className="fx-page-in">
+              {route.name === "space" ? <SpaceView key={route.id} spaceId={route.id} /> : route.name === "thoughts" ? <ThoughtsView /> : <Dashboard />}
             </div>
           </main>
         </div>

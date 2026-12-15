@@ -70,6 +70,10 @@ export function Sidebar({ route }: { route: Route }) {
       >
         <span>🚦</span> ניהול עדיפויות
       </button>
+      <button type="button" className={item(route.name === "thoughts")} onClick={() => go({ name: "thoughts" })}>
+        <span>💭</span>
+        <span className="flex-1">הגיגים ומחשבות</span>
+      </button>
     </nav>
   );
 }
@@ -106,6 +110,9 @@ export function Chips({ route }: { route: Route }) {
           </button>
         )}
       </SortableSpaces>
+      <button type="button" className={chip(route.name === "thoughts")} onClick={() => go({ name: "thoughts" })}>
+        💭 הגיגים
+      </button>
       <button type="button" className={chip(false)} onClick={() => openEditor({ kind: "space-new" })} aria-label="מרחב חדש">
         ＋
       </button>
