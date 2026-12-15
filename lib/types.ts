@@ -72,8 +72,11 @@ export interface Task {
 
 export interface Attachment {
   id: string;
+  /** The id of the task, or of the note, it belongs to. */
   task_id: string;
   mime: string;
+  /** File name of a document (notes); photos have none. */
+  name?: string;
   size: number;
   created_at: number;
   updated_at: number;

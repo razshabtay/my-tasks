@@ -15,6 +15,7 @@ import {
 import { advanceRecurring, withoutAnchor } from "./recurrence";
 import { legacyNotes, sortNotes } from "./notes";
 import { rolloverUpdates } from "./rollover";
+import { safeMime } from "./validate";
 import type { Attachment, Note, Priority, Repeat, Setting, Space, Status, Subtask, SyncPayload, Task } from "./types";
 
 /* ------------------------------------------------------------------ state */
@@ -366,7 +367,7 @@ async function uploadPendingBlobs() {
     }
     const res = await fetch(`/api/attachments/${encodeURIComponent(r.id)}`, {
       method: "PUT",
-      headers: { "Content-Type": r.blob.type || "image/jpeg" },
+      headers: { "Content-Type": att.mime || r.blob.type || "image/jpeg" },
       body: r.blob,
     });
     if (res.ok) await idbPut("blobs", { ...r, uploaded: true });
@@ -576,12 +577,13 @@ function removeAttachmentsOfTask(taskId: string) {
 }
 
 /** Saves a (already compressed) photo locally first; it uploads when there is a connection. */
-export async function addAttachment(taskId: string, blob: Blob): Promise<Attachment> {
+export async function addAttachment(taskId: string, blob: Blob, name?: string): Promise<Attachment> {
   const t = now();
   const att: Attachment = {
     id: uid(),
     task_id: taskId,
-    mime: blob.type || "image/jpeg",
+    mime: safeMime(blob.type || (name ? "application/octet-stream" : "image/jpeg")),
+    ...(name ? { name } : {}),
     size: blob.size,
     created_at: t,
     updated_at: t,
@@ -660,6 +662,7 @@ export function deleteNote(id: string) {
   setState({ notes: state.notes.map((n) => (n.id === id ? next : n)) });
   void idbPut("notes", next).catch(swallow);
   queue("notes", id);
+  removeAttachmentsOfTask(id);
 }
 
 /** Saves the order the user dragged the notes into (`orderedIds` = top first) as hand-made positions 1..n; only notes whose position changed are touched. */

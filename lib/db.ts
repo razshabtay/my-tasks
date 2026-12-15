@@ -145,6 +145,9 @@ CREATE TABLE IF NOT EXISTS rate_limits (
 CREATE INDEX IF NOT EXISTS spaces_seq_idx ON spaces (seq);
 CREATE INDEX IF NOT EXISTS tasks_seq_idx ON tasks (seq);
 CREATE INDEX IF NOT EXISTS tasks_space_idx ON tasks (space_id);
+-- the file name of a document attached to a note (photos have none); optional so older apps keep working
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS name text;
+
 CREATE INDEX IF NOT EXISTS attachments_seq_idx ON attachments (seq);
 CREATE INDEX IF NOT EXISTS attachments_task_idx ON attachments (task_id);
 CREATE INDEX IF NOT EXISTS notes_seq_idx ON notes (seq);

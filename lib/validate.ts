@@ -60,16 +60,37 @@ export function sanitizeTask(x: unknown): IncomingTask | null {
   };
 }
 
+/** Photos keep their type; documents only the common kinds (they are served back as downloads); anything else is stored as plain bytes. */
+export const DOC_MIMES = [
+  "application/pdf",
+  "text/plain",
+  "text/csv",
+  "application/msword",
+  "application/vnd.ms-excel",
+  "application/vnd.ms-powerpoint",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "application/zip",
+];
+export function safeMime(mime: string): string {
+  const m = mime.toLowerCase();
+  if (/^image\/(jpeg|png|gif|webp|heic|heif|avif|bmp)$/.test(m)) return m;
+  return DOC_MIMES.includes(m) ? m : "application/octet-stream";
+}
+
 export function sanitizeAttachment(x: unknown): Attachment | null {
   const o = x as Partial<Attachment> | null;
   if (!o || !idOk(o.id) || !idOk(o.task_id)) return null;
-  const mime = str(o.mime, 100);
-  if (!/^image\/[a-z0-9.+-]+$/i.test(mime)) return null;
+  const mime = safeMime(str(o.mime, 100));
+  const name = typeof o.name === "string" ? o.name.replace(/[\u0000-\u001f\\/"]/g, "").trim().slice(0, 200) : "";
   const now = Date.now();
   return {
     id: o.id,
     task_id: o.task_id,
     mime,
+    // an older app does not send it: leave undefined so the server keeps the name it has
+    ...(name ? { name } : {}),
     size: Math.max(0, Math.floor(num(o.size))),
     created_at: num(o.created_at, now),
     updated_at: num(o.updated_at, now),

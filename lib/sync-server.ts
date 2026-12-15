@@ -62,14 +62,14 @@ export async function applyChanges(payload: SyncPayload): Promise<void> {
     }
     for (const a of attachments) {
       await c.query(
-        `INSERT INTO attachments (id, task_id, mime, size, created_at, updated_at, deleted)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)
-         ON CONFLICT (id) DO UPDATE SET task_id=EXCLUDED.task_id, mime=EXCLUDED.mime,
+        `INSERT INTO attachments (id, task_id, mime, size, created_at, updated_at, deleted, name)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+         ON CONFLICT (id) DO UPDATE SET task_id=EXCLUDED.task_id, mime=EXCLUDED.mime, name=COALESCE(EXCLUDED.name, attachments.name),
            size=CASE WHEN EXCLUDED.size > 0 THEN EXCLUDED.size ELSE attachments.size END,
            updated_at=EXCLUDED.updated_at, deleted=EXCLUDED.deleted,
            data=CASE WHEN EXCLUDED.deleted THEN NULL ELSE attachments.data END, seq=nextval('sync_seq')
          WHERE attachments.updated_at <= EXCLUDED.updated_at`,
-        [a.id, a.task_id, a.mime, a.size, a.created_at, a.updated_at, a.deleted],
+        [a.id, a.task_id, a.mime, a.size, a.created_at, a.updated_at, a.deleted, a.name ?? null],
       );
     }
     for (const n of notes) {
@@ -110,7 +110,7 @@ export async function pullChanges(since: number): Promise<PullResult> {
       [since],
     ),
     query<Attachment & { seq: number }>(
-      "SELECT id,task_id,mime,size,created_at,updated_at,deleted,seq FROM attachments WHERE seq > $1 ORDER BY seq",
+      "SELECT id,task_id,mime,name,size,created_at,updated_at,deleted,seq FROM attachments WHERE seq > $1 ORDER BY seq",
       [since],
     ),
     query<Note & { seq: number }>(
