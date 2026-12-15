@@ -5,7 +5,7 @@ import { parseHash, useHash, useToday } from "@/lib/hooks";
 import { useInboxToasts } from "@/lib/inbox-client";
 import { reduceMotion } from "@/lib/motion";
 import { recolorUpdates } from "@/lib/spaces";
-import { initStore, migrateLegacyNotes, rollOverdue, syncNow, updateSpace, useAppState } from "@/lib/store";
+import { initStore, migrateLegacyNotes, needsPullForRollover, rollOverdue, syncNow, updateSpace, useAppState } from "@/lib/store";
 import { processVoiceQueue } from "@/lib/voice";
 import { AgentChat } from "./AgentChat";
 import { Dashboard } from "./Dashboard";
@@ -140,6 +140,10 @@ export function AppShell() {
   // A task that was not done on its day moves to today, on every device (after the first pull of the session, and again when the day turns)
   useEffect(() => {
     if (!app.ready || !app.sync.lastSync) return;
+    if (needsPullForRollover(today)) {
+      void syncNow(); // the day turned: learn what other devices did first, then this effect runs again (lastSync changes)
+      return;
+    }
     const before = rollOverdue(today);
     if (!before.length) return;
     toast(before.length === 1 ? "משימה שלא בוצעה הועברה להיום" : `${before.length} משימות שלא בוצעו הועברו להיום`);

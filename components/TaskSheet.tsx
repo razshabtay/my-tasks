@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { addDays, formatDue } from "@/lib/dates";
 import { avoidAutoKeyboard } from "@/lib/device";
 import { newTaskDefaults, quickPriorities } from "@/lib/newTask";
-import { followDueChange } from "@/lib/recurrence";
+import { describeRepeat, followDueChange } from "@/lib/recurrence";
 import {
   activeSpaces,
   attachmentsOf,
@@ -24,6 +24,7 @@ import { Field, Modal } from "./Modal";
 import { PrioritySheet } from "./PrioritySheet";
 import { RepeatPicker } from "./RepeatPicker";
 import { SubtaskList } from "./SubtaskList";
+import { TaskBotti } from "./TaskBotti";
 import { VoiceButton } from "./VoiceButton";
 import { cn, useUI, type EditorTarget } from "./ui";
 
@@ -66,6 +67,7 @@ export function TaskSheet({ target }: { target: Target }) {
   const [repeat, setRepeat] = useState<Repeat | null>(existing?.repeat ?? null);
   const [voiceTitlePending, setVoiceTitlePending] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [askSubs, setAskSubs] = useState(false); // "there are unticked subtasks" is showing
   const titleRef = useRef<HTMLTextAreaElement>(null);
 
   // A new task opens ready to type, except on an iPhone or iPad: there the keyboard would bring up iOS's own bar (arrows and a check mark) that
@@ -127,7 +129,7 @@ export function TaskSheet({ target }: { target: Target }) {
   }
 
   /** Validates and writes the form; false (with a toast) when something is missing. */
-  function commitForm(): boolean {
+  function commitForm(subtasks: Subtask[] = subs): boolean {
     const finalTitle = title.trim() || (voiceTitlePending ? PENDING_TITLE : "");
     if (!finalTitle) {
       toast("צריך לתת למשימה כותרת");
@@ -143,7 +145,7 @@ export function TaskSheet({ target }: { target: Target }) {
       priorities,
       due_date: due,
       note,
-      subtasks: subs.filter((s) => s.title.trim()),
+      subtasks: subtasks.filter((s) => s.title.trim()),
       labels,
       repeat: due ? repeat : null,
     };
@@ -158,8 +160,17 @@ export function TaskSheet({ target }: { target: Target }) {
   }
 
   /** Saves what was typed, then marks the task done, the same as ticking it in the list (a repeating one moves on to its next date). */
-  function markDone() {
-    if (!existing || !commitForm()) return;
+  function markDone(tickAll = false, force = false) {
+    if (!existing) return;
+    if (!force && !tickAll && subs.some((x) => x.title.trim() && !x.done)) {
+      setAskSubs(true);
+      return;
+    }
+    const list = tickAll ? subs.map((x) => (x.title.trim() ? { ...x, done: true } : x)) : subs;
+    if (!commitForm(list)) {
+      setAskSubs(false);
+      return;
+    }
     const res = toggleComplete(existing.id, today);
     closeEditor();
     if (!res) return;
@@ -363,12 +374,45 @@ export function TaskSheet({ target }: { target: Target }) {
         </div>
       </Field>
 
+      {existing && (
+        <TaskBotti
+          task={{
+            title,
+            space: spaces.find((x) => x.id === spaceId)?.name,
+            due,
+            repeat: repeat && due ? describeRepeat(repeat, due, today) : null,
+            labels,
+            note,
+            subtasks: subs,
+          }}
+        />
+      )}
+
       <div className="sticky bottom-0 -mx-5 -mb-5 flex items-center gap-2 border-t border-slate-100 bg-white px-5 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+        {askSubs ? (
+          <div className="flex w-full flex-col gap-2 text-sm">
+            <div className="font-medium text-slate-700">
+              יש {subs.filter((x) => x.title.trim() && !x.done).length} תתי־משימות שלא סומנו. לסיים את המשימה?
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => markDone(true)} className="rounded-xl bg-emerald-600 px-4 py-2.5 font-semibold text-white">
+                סמן הכול וסיים
+              </button>
+              <button type="button" onClick={() => markDone(false, true)} className="rounded-xl border border-slate-300 px-4 py-2.5 text-slate-700">
+                סיים בכל זאת
+              </button>
+              <button type="button" onClick={() => setAskSubs(false)} className="rounded-xl border border-slate-300 px-4 py-2.5 text-slate-700">
+                חזור
+              </button>
+            </div>
+          </div>
+        ) : (
+        <>
         <button type="button" onClick={save} className="flex-1 rounded-xl bg-slate-900 py-3 font-semibold text-white">
           {existing ? "שמור" : "הוסף משימה"}
         </button>
         {existing && !existing.done && !confirmDelete && (
-          <button type="button" onClick={markDone} className="rounded-xl bg-emerald-600 px-4 py-3 font-semibold text-white">
+          <button type="button" onClick={() => markDone()} className="rounded-xl bg-emerald-600 px-4 py-3 font-semibold text-white">
             ✓ בוצע
           </button>
         )}
@@ -402,6 +446,8 @@ export function TaskSheet({ target }: { target: Target }) {
               מחק
             </button>
           ))}
+        </>
+        )}
       </div>
     </Modal>
     {managePriorities && <PrioritySheet stacked onClose={() => setManagePriorities(false)} />}

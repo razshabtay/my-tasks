@@ -169,6 +169,7 @@ async function doInit() {
 
 let syncCursor = 0;
 let pulledThisRun = false; // a pull finished in this session, so what other devices did meanwhile is known here
+let pulledOnDay: string | null = null; // the (local) day on which the last finished pull began
 let again = false;
 let currentRun: Promise<boolean> | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -216,6 +217,7 @@ async function runSync(): Promise<boolean> {
   try {
     do {
       again = false;
+      const dayAtStart = todayStr();
       const entries = [...outboxKeys].map((key) => {
         const i = key.indexOf(":");
         return { key, table: key.slice(0, i) as Table, id: key.slice(i + 1) };
@@ -263,6 +265,7 @@ async function runSync(): Promise<boolean> {
 
       await mergePulled(data);
       pulledThisRun = true;
+      pulledOnDay = dayAtStart;
       syncCursor = Math.max(syncCursor, data.cursor);
       await idbPutMany("meta", [
         { key: "cursor", value: syncCursor },
@@ -608,11 +611,13 @@ export async function getLocalBlob(id: string): Promise<Blob | null> {
 }
 
 /**
- * Open tasks whose day has passed move to today (see `rolloverUpdates`). Only after a pull in this session: until then another device may
- * already have ticked a task off, and moving the stale copy would undo that. Returns the tasks as they were, for "undo".
+ * Open tasks whose day has passed move to today (see `rolloverUpdates`). Only after a pull that began on this same day: until then another
+ * device may already have ticked a task off (or moved it on to its next date), and moving this stale copy would give it a newer timestamp and
+ * undo that, so the task would "come back". When the day turns on an app that stayed open, this waits for the next pull (`needsPullForRollover`
+ * asks for it). Returns the tasks as they were, for "undo".
  */
 export function rollOverdue(today: string): Task[] {
-  if (!state.ready || !pulledThisRun) return [];
+  if (!state.ready || !pulledThisRun || pulledOnDay !== today) return [];
   const before: Task[] = [];
   for (const u of rolloverUpdates(state.tasks, today)) {
     const prev = state.tasks.find((t) => t.id === u.id);
@@ -621,6 +626,11 @@ export function rollOverdue(today: string): Task[] {
     updateTask(u.id, { due_date: u.due_date, ...(u.repeat ? { repeat: u.repeat } : {}) }, { keepAnchor: true });
   }
   return before;
+}
+
+/** True when the day turned since the last pull, so a roll-over would still act on possibly stale tasks: pull first. */
+export function needsPullForRollover(today: string): boolean {
+  return state.ready && pulledOnDay !== today;
 }
 
 /* ------------------------------------------------------------------- notes */
