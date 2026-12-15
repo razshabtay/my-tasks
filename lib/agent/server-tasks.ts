@@ -52,7 +52,7 @@ const COLS = `id,space_id,title,priority,${PRIORITIES_SQL} AS priorities,${SUBTA
 /** The user's priority definitions (built-ins + their own), from the synced `priorities` setting. */
 /** The notes the agent may search: those of the selected spaces, and the dashboard's own notes (all newest first, capped). */
 export async function loadNotesInScope(spaceIds: string[], withDashboard: boolean): Promise<Note[]> {
-  const ids = withDashboard ? [...spaceIds, "dashboard", "thoughts"] : spaceIds;
+  const ids = withDashboard ? [...spaceIds, "dashboard", "thoughts", "thoughts-page"] : spaceIds;
   if (!ids.length) return [];
   const rows = await query<Note>(
     "SELECT id,space_id,text,created_at,updated_at,deleted FROM notes WHERE deleted=false AND space_id = ANY($1) ORDER BY updated_at DESC LIMIT 1000",

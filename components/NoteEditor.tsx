@@ -55,7 +55,7 @@ const TOOLS: { label: string; title: string; run: "b" | "i" | BlockType; cls?: s
  * Visual note editor (like Apple Notes). The text is stored as light Markdown (lib/noteMarkdown.ts), one `<div data-t="…">` per line while
  * editing. Saved automatically (and offline) half a second after you stop typing, and when you leave.
  */
-export function NoteEditor({ initial, onSave, placeholder, tint, tintStyle }: { initial: string; onSave: (text: string) => void; placeholder?: string; tint?: string; tintStyle?: CSSProperties }) {
+export function NoteEditor({ initial, onSave, placeholder, tint, tintStyle, tall, compact }: { initial: string; onSave: (text: string) => void; placeholder?: string; tint?: string; tintStyle?: CSSProperties; tall?: boolean; compact?: boolean }) {
   const root = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef(initial);
@@ -216,8 +216,8 @@ export function NoteEditor({ initial, onSave, placeholder, tint, tintStyle }: { 
   };
 
   return (
-    <div className="max-w-3xl">
-      <div className="mb-2 flex flex-wrap gap-1.5" role="toolbar" aria-label="עיצוב טקסט">
+    <div className={tall ? "max-w-4xl" : "max-w-3xl"}>
+      <div className={compact ? "hidden" : "mb-2 flex flex-wrap gap-1.5"} role="toolbar" aria-label="עיצוב טקסט">
         {TOOLS.map((t) => (
           <button
             key={t.run}
@@ -247,10 +247,10 @@ export function NoteEditor({ initial, onSave, placeholder, tint, tintStyle }: { 
           onKeyDown={onKeyDown}
           onPaste={onPaste}
           onClick={onClick}
-          className={`note-ed min-h-[55vh] w-full rounded-xl border p-4 text-[0.9375rem] leading-relaxed text-slate-900 outline-none ${tint ?? "border-slate-200 bg-white focus:border-slate-400"}`}
+          className={`note-ed ${compact ? "max-h-72 min-h-28 overflow-y-auto" : tall ? "min-h-[70vh]" : "min-h-[55vh]"} w-full rounded-xl border p-4 text-[0.9375rem] leading-relaxed text-slate-900 outline-none ${tint ?? "border-slate-200 bg-white focus:border-slate-400"}`}
         />
       </div>
-      <div className="mt-1 text-xs text-slate-400">נשמר אוטומטית</div>
+      {!compact && <div className="mt-1 text-xs text-slate-400">נשמר אוטומטית</div>}
     </div>
   );
 }

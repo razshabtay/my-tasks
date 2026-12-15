@@ -6,6 +6,8 @@ export const DASHBOARD_NOTES = "dashboard";
 
 /** The `space_id` of "הגיגים ומחשבות": a free-writing place made of the same notes, not tied to any space. */
 export const THOUGHTS_NOTES = "thoughts";
+/** Scope of the one fixed "הגיגים" writing page (kept apart from the older separate thoughts notes). */
+export const THOUGHTS_PAGE_SCOPE = "thoughts-page";
 
 /** The id the note carried over from a space's (or the dashboard's) old single note gets: the same on every device, so they can never double it. */
 export const legacyNoteId = (scope: string) => `note-${scope}`;

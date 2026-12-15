@@ -646,6 +646,26 @@ export function createNote(spaceId: string, text = ""): Note {
   return note;
 }
 
+/** Writes a note with a fixed id (created on the first non-empty save, so a device that has not pulled yet never overwrites text typed elsewhere). */
+export function saveFixedNote(id: string, spaceId: string, text: string) {
+  const prev = state.notes.find((n) => n.id === id);
+  if (prev) {
+    if (prev.deleted) {
+      const next: Note = { ...prev, deleted: false, text, updated_at: bump(prev.updated_at) };
+      setState({ notes: state.notes.map((n) => (n.id === id ? next : n)) });
+      void idbPut("notes", next).catch(swallow);
+      queue("notes", id);
+    } else updateNote(id, text);
+    return;
+  }
+  if (!text.trim()) return;
+  const t = now();
+  const note: Note = { id, space_id: spaceId, text, created_at: t, updated_at: t, deleted: false };
+  setState({ notes: [...state.notes, note] });
+  void idbPut("notes", note).catch(swallow);
+  queue("notes", id);
+}
+
 export function updateNote(id: string, text: string) {
   const prev = state.notes.find((n) => n.id === id);
   if (!prev || prev.text === text) return;

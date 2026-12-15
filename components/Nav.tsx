@@ -5,6 +5,7 @@ import { useInbox } from "@/lib/inbox-client";
 import { activeSpaces, useAppState } from "@/lib/store";
 import { SortableSpaces } from "./SortableSpaces";
 import { cn, useUI } from "./ui";
+import { ThoughtsMini } from "./ThoughtsView";
 
 /** The little red count on the Botti buttons: new messages from Botti, or requests waiting for approval. */
 function Badge({ n, className }: { n: number; className?: string }) {
@@ -74,6 +75,7 @@ export function Sidebar({ route }: { route: Route }) {
         <span>💭</span>
         <span className="flex-1">הגיגים ומחשבות</span>
       </button>
+      {route.name !== "thoughts" && <ThoughtsMini />}
     </nav>
   );
 }
